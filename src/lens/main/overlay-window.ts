@@ -1,4 +1,4 @@
-import { BrowserWindow, screen } from "electron";
+import { app, BrowserWindow, screen } from "electron";
 import log from "electron-log/main";
 import LensOverlay from "../../main/managers/LensOverlay";
 import Window from "../../main/managers/Window";
@@ -163,6 +163,85 @@ function preventOverlayResize(e: { preventDefault(): void }): void {
   e.preventDefault();
 }
 
+// ── Wayland resize handling ───────────────────────────────────────────────────
+// The overlay must MAP with fixed-size hints (resizable=false): min==max size is
+// what makes Hyprland and other tiling compositors auto-float it instead of
+// tiling it into the layout. But those same hints are exactly what blocks
+// compositor-side resizing — Hyprland clamps every resize to min==max — and the
+// in-app resize handles can't cover for it there: they drive win.setBounds()
+// from screenX/screenY math, and Wayland neither lets a client position itself
+// nor reports global pointer coordinates. So on Wayland the compositor owns
+// move/resize: map with fixed-size hints, then once the surface is actually
+// mapped lift them (while Resize Mode is on) so SUPER+drag / resizewindow work,
+// and re-pin them before every hide so the NEXT map floats again.
+//
+// This is for Electron running as a Wayland client, which is narrower than a
+// Wayland session: under XWayland the app is an X11 client exactly as on Xorg,
+// self-positioning and global pointer coordinates work, and the in-app handles
+// and the bounds guard below stay in charge. Chromium records the backend it
+// settled on as --ozone-platform, whether that was passed in or resolved from a
+// platform hint, and leaves the switch off when it simply fell through to its
+// X11 default — so the switch is the backend actually in use, where
+// XDG_SESSION_TYPE / WAYLAND_DISPLAY only say what the session could offer.
+const WAYLAND = process.platform === "linux" && app.commandLine.getSwitchValue("ozone-platform") === "wayland";
+let resizableSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
+function cancelResizableSync(): void {
+  if (resizableSyncTimer) {
+    clearTimeout(resizableSyncTimer);
+    resizableSyncTimer = null;
+  }
+}
+
+/** Lifts the fixed-size mapping hints shortly after the overlay is shown (the
+ * delay lets the surface actually map first — float/tile is decided at map
+ * time, when the hints must still be in place). No-op off Wayland.
+ *
+ * The delay is a race against the compositor: win.isVisible() flips
+ * immediately on show, but the Wayland surface only maps a few frames later —
+ * and on a busy main process (cold start with a device scan in flight) that
+ * has been observed to take >250ms, after which a too-early lift gets the
+ * overlay tiled into the layout instead of floated. 1s loses only "resize
+ * available a beat after the overlay appears", so err far on the late side.
+ * (A compositor window rule floating the overlay by title — "Dygma Lens" —
+ * makes this race harmless entirely; see the Wayland note above.) */
+function scheduleResizableSync(): void {
+  if (!WAYLAND) return;
+  cancelResizableSync();
+  resizableSyncTimer = setTimeout(() => {
+    resizableSyncTimer = null;
+    const win = getWin();
+    if (win && !win.isDestroyed() && overlayStyleApplied && win.isVisible()) {
+      win.setResizable(getLensSettings().resizeMode);
+    }
+  }, 1000);
+}
+
+/** Wayland replacement for guardOverlayBounds: instead of snapping external
+ * resizes back, adopt them — the compositor is the one driving them here. Only
+ * the size is trusted: Wayland position readback is not meaningful. */
+function adoptExternalResize(): void {
+  const win = getWin();
+  if (!win || !overlayStyleApplied) return;
+  const b = win.getBounds();
+  if (overlayLockedBounds) {
+    overlayLockedBounds = { ...overlayLockedBounds, width: b.width, height: b.height };
+  }
+  schedulePersistBounds();
+}
+
+/** The <body> classes the overlay page needs, as a script for the page to run.
+ * 'platform-wayland' travels with them because only this side knows which
+ * backend Electron is on (see WAYLAND); index.css uses it to leave the Resize
+ * Mode frame to the compositor. */
+function overlayBodyClasses(resizeMode: boolean): string {
+  return [
+    `document.body.classList.add('overlay');`,
+    `document.body.classList.${resizeMode ? "add" : "remove"}('resize-mode');`,
+    `document.body.classList.toggle('platform-wayland', ${WAYLAND});`,
+  ].join("");
+}
+
 export function applyOverlayMode(enabled: boolean): void {
   const win = getWin();
   if (!win) return;
@@ -189,23 +268,29 @@ export function applyOverlayMode(enabled: boolean): void {
     // thread — every mouse event in the system then waits on Bazecor's main
     // thread, so any busy moment there stutters every mouse.
     win.setIgnoreMouseEvents(!settings.resizeMode);
+    // Fixed-size at map everywhere: on Wayland it's what floats the overlay on
+    // tiling compositors (see the Wayland block above, which lifts it again
+    // after mapping); everywhere else it stays locked for good and the in-app
+    // handles do the resizing.
     win.setResizable(false);
     win.removeListener("will-resize", preventOverlayResize);
     win.removeListener("resize", guardOverlayBounds);
-    win.on("will-resize", preventOverlayResize);
-    win.on("resize", guardOverlayBounds);
-    win.webContents
-      .executeJavaScript(
-        `document.body.classList.add('overlay');${
-          settings.resizeMode ? `document.body.classList.add('resize-mode');` : `document.body.classList.remove('resize-mode');`
-        }`,
-      )
-      .catch(() => {});
+    win.removeListener("resize", adoptExternalResize);
+    if (WAYLAND) {
+      win.on("resize", adoptExternalResize);
+      scheduleResizableSync();
+    } else {
+      win.on("will-resize", preventOverlayResize);
+      win.on("resize", guardOverlayBounds);
+    }
+    win.webContents.executeJavaScript(overlayBodyClasses(settings.resizeMode)).catch(() => {});
     if (overlayBounds) win.setBounds(overlayBounds);
   } else {
     overlayLockedBounds = null;
+    cancelResizableSync();
     win.removeListener("will-resize", preventOverlayResize);
     win.removeListener("resize", guardOverlayBounds);
+    win.removeListener("resize", adoptExternalResize);
     overlayBounds = win.getBounds();
     persistOverlayBounds();
     setWindowOpacity(win, 1.0);
@@ -342,6 +427,7 @@ export function createOverlayWindow(onReady: () => void, showOnStart: boolean): 
 
 export function destroyOverlayWindow(): void {
   stopFade();
+  cancelResizableSync();
   if (persistBoundsTimer) {
     clearTimeout(persistBoundsTimer);
     persistBoundsTimer = null;
@@ -383,8 +469,12 @@ export function showOverlay(fadeDelayMs = 0): void {
   const target = overlayStyleApplied ? settings.opacity : 1.0;
   stopFade();
   setWindowOpacity(win, 0);
+  // Wayland: re-pin the fixed-size hints for this map (a hidden window may
+  // still carry a previous lift), then lift them again once mapped.
+  if (WAYLAND && overlayStyleApplied && win.isResizable()) win.setResizable(false);
   if (overlayStyleApplied) win.showInactive();
   else win.show();
+  if (overlayStyleApplied) scheduleResizableSync();
   if (fadeDelayMs <= 0) {
     fadeWindowOpacity(target, FADE_IN_DURATION_MS);
     return;
@@ -402,8 +492,13 @@ export function hideOverlay(): void {
   const win = getWin();
   if (!win) return;
   overlayVisible = false;
+  cancelResizableSync();
   fadeWindowOpacity(0, FADE_OUT_DURATION_MS, () => {
-    getWin()?.hide();
+    const w = getWin();
+    if (!w) return;
+    // Wayland: back to fixed-size while hidden so the next map floats again.
+    if (WAYLAND && overlayStyleApplied && w.isResizable()) w.setResizable(false);
+    w.hide();
   });
 }
 
@@ -420,6 +515,9 @@ export function applyResizeModeLive(v: boolean): void {
   if (!win || !overlayStyleApplied) return;
   // No `forward: true`, see applyOverlayMode().
   win.setIgnoreMouseEvents(!v);
+  // Wayland: the compositor does the resizing (see the Wayland block above), so
+  // the fixed-size hints follow Resize Mode directly while the window is mapped.
+  if (WAYLAND && win.isVisible()) win.setResizable(v);
   win.webContents
     .executeJavaScript(v ? `document.body.classList.add('resize-mode');` : `document.body.classList.remove('resize-mode');`)
     .catch(() => {});
