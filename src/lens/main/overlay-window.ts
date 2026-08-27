@@ -2,6 +2,7 @@ import { app, BrowserWindow, screen } from "electron";
 import log from "electron-log/main";
 import LensOverlay from "../../main/managers/LensOverlay";
 import Window from "../../main/managers/Window";
+import { isAppQuitting } from "../../main/managers/AppLifecycle";
 import type { KeyboardModel, LensSettings, LensState } from "../shared/types";
 import { getLensSettings, getOverlayBounds, setOverlayBounds } from "./lens-settings";
 
@@ -305,6 +306,12 @@ export function applyOverlayMode(enabled: boolean): void {
   }
 }
 
+// Renderer reloads allowed per incident before giving up, and how long the
+// renderer has to go without dying for the next death to count as a new
+// incident — see the render-process-gone handler in createOverlayWindow.
+const MAX_OVERLAY_RELOADS = 3;
+const OVERLAY_RELOAD_QUIET_MS = 60 * 1000;
+
 // When the window is nudged to repaint after a show, in ms from the show: a
 // quick burst for the usual case, then a slower tail — see forceFirstFrames().
 const FIRST_FRAME_KICKS_MS = [0, 60, 120, 180, 400, 700, 1100, 1500, 2000, 2500];
@@ -450,6 +457,50 @@ export function createOverlayWindow(onReady: () => void, showOnStart: boolean): 
   LensOverlay.setWindow(w);
   pageOpacity = 1;
   w.loadURL(LENS_WINDOW_WEBPACK_ENTRY);
+
+  // The overlay's renderer process has been observed dying (a clean exit, no
+  // crash dump) while the window sits hidden for a few minutes, leaving a
+  // zombie BrowserWindow that show() can't bring back — no renderer means no
+  // frames, so the surface never maps and the Lens key summons nothing.
+  // Reload to spawn a fresh renderer: the window object itself is fine, and
+  // the page refetches its state on mount (App.tsx) while did-finish-load
+  // below re-applies the injected overlay classes. The logged reason/exitCode
+  // is Chromium's own verdict on why the process went away.
+  let reloadsThisIncident = 0;
+  let rendererLastGoneAt = 0;
+  w.webContents.on("render-process-gone", (_e, details) => {
+    // On the way out the renderer legitimately goes away; reloading it there
+    // just races the shutdown (and a renderer that can no longer launch answers
+    // every reload with another "gone", which is a spin, not a recovery).
+    if (isAppQuitting() || w.isDestroyed()) return;
+    // The budget is handed back by time, not by a load that completes: a
+    // renderer that comes up fine and dies again moments later would earn a
+    // fresh allowance on every lap and be reloaded forever. Only one that has
+    // stayed up for a good while counts as a recovery that held.
+    const now = Date.now();
+    if (now - rendererLastGoneAt > OVERLAY_RELOAD_QUIET_MS) reloadsThisIncident = 0;
+    rendererLastGoneAt = now;
+    if (reloadsThisIncident >= MAX_OVERLAY_RELOADS) {
+      log.error(
+        `[Lens] Overlay renderer gone (reason: ${details.reason}, exitCode: ${details.exitCode}) and ${reloadsThisIncident} reloads have not stuck — leaving it alone. Toggle Layer Lens off and on to rebuild it.`,
+      );
+      return;
+    }
+    reloadsThisIncident += 1;
+    log.warn(
+      `[Lens] Overlay renderer gone (reason: ${details.reason}, exitCode: ${details.exitCode}) -> reloading (${reloadsThisIncident}/${MAX_OVERLAY_RELOADS})`,
+    );
+    w.webContents.reload();
+  });
+
+  // A renderer reload (crash recovery, webpack live-reload in dev) resets the
+  // <body> classes applyOverlayMode/applyResizeModeLive injected, leaving the
+  // overlay rendering its window-mode chrome. Re-inject the current mode after
+  // every load (the first one included — harmlessly redundant there).
+  w.webContents.on("did-finish-load", () => {
+    if (w.isDestroyed() || !overlayStyleApplied) return;
+    w.webContents.executeJavaScript(overlayBodyClasses(getLensSettings().resizeMode)).catch(() => {});
+  });
 
   w.once("ready-to-show", () => {
     log.info(`[Lens] Overlay window ready-to-show (showOnStart=${showOnStart})`);
