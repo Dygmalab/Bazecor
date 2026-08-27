@@ -305,6 +305,71 @@ export function applyOverlayMode(enabled: boolean): void {
   }
 }
 
+// When the window is nudged to repaint after a show, in ms from the show: a
+// quick burst for the usual case, then a slower tail — see forceFirstFrames().
+const FIRST_FRAME_KICKS_MS = [0, 60, 120, 180, 400, 700, 1100, 1500, 2000, 2500];
+let firstFrameTimer: ReturnType<typeof setTimeout> | null = null;
+
+function cancelFirstFrames(): void {
+  if (firstFrameTimer) {
+    clearTimeout(firstFrameTimer);
+    firstFrameTimer = null;
+  }
+}
+
+/**
+ * Makes sure the window actually gets a frame drawn into it after being shown.
+ *
+ * A Wayland surface is mapped only once the client commits a frame to it, and a
+ * window coming back from hide() has nothing dirty to draw — React's tree is
+ * unchanged, so no repaint is scheduled and the compositor is handed nothing.
+ * Electron still reports the window as shown (its renderer even reports
+ * document.visibilityState "visible"), so everything downstream believes Lens is
+ * up while the screen stays empty, and the next press "toggles" an invisible
+ * window back off. That is what made the Lens key feel like it needed three or
+ * four presses.
+ *
+ * invalidate() forces the repaint, on a schedule with two jobs:
+ *
+ *  - A window that has been on screen before maps on the first frame it is
+ *    given, so a few nudges in quick succession cover it; more than one because
+ *    a single nudge occasionally still lands before the surface can take it.
+ *
+ *  - A window being shown for the first time can be slower. On Hyprland, with
+ *    Electron 34, nothing drawn in about the first second after that first show
+ *    reaches the compositor: in a protocol trace its initial configure just
+ *    sits there unacknowledged with no buffer attached, however many frames are
+ *    asked for, and the first frame requested after that second is the one that
+ *    finally maps the window. If nothing happens to repaint by then, it stays
+ *    unmapped indefinitely. (sway maps a first show at once, so this depends on
+ *    the compositor.) So the nudges carry on at a slower pace until well past
+ *    that point.
+ *
+ * The calls are cheap, and repainting an overlay that is already on screen
+ * costs nothing visible. They stop as soon as the overlay is hidden again.
+ *
+ * Linux only. Windows and macOS put a shown window on screen whether or not a
+ * new frame follows, so there the extra invalidations would buy nothing on any
+ * show.
+ */
+function forceFirstFrames(win: BrowserWindow): void {
+  if (process.platform !== "linux") return;
+  cancelFirstFrames();
+  const shownAt = Date.now();
+  let next = 0;
+  const kick = (): void => {
+    firstFrameTimer = null;
+    const w = getWin();
+    if (!w || w.isDestroyed() || w !== win || !overlayVisible) return;
+    w.webContents.invalidate();
+    next += 1;
+    if (next < FIRST_FRAME_KICKS_MS.length) {
+      firstFrameTimer = setTimeout(kick, Math.max(0, shownAt + FIRST_FRAME_KICKS_MS[next] - Date.now()));
+    }
+  };
+  kick();
+}
+
 const FADE_IN_DURATION_MS = 80;
 const FADE_OUT_DURATION_MS = 150;
 const FADE_INTERVAL_MS = 16;
@@ -392,7 +457,10 @@ export function createOverlayWindow(onReady: () => void, showOnStart: boolean): 
     applyOverlayMode(true);
     // showInactive: an overlay must never activate Bazecor — on macOS a plain
     // show() focuses the app, yanking the user out of whatever they're doing.
-    if (showOnStart) w.showInactive();
+    if (showOnStart) {
+      w.showInactive();
+      forceFirstFrames(w);
+    }
     onReady();
   });
 
@@ -435,6 +503,7 @@ export function createOverlayWindow(onReady: () => void, showOnStart: boolean): 
 export function destroyOverlayWindow(): void {
   stopFade();
   cancelResizableSync();
+  cancelFirstFrames();
   if (persistBoundsTimer) {
     clearTimeout(persistBoundsTimer);
     persistBoundsTimer = null;
@@ -481,6 +550,7 @@ export function showOverlay(fadeDelayMs = 0): void {
   if (WAYLAND && overlayStyleApplied && win.isResizable()) win.setResizable(false);
   if (overlayStyleApplied) win.showInactive();
   else win.show();
+  forceFirstFrames(win);
   if (overlayStyleApplied) scheduleResizableSync();
   if (fadeDelayMs <= 0) {
     fadeWindowOpacity(target, FADE_IN_DURATION_MS);
