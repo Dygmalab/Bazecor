@@ -387,9 +387,10 @@ class OverlayController {
     if (this.enabled && !this.flashing && this.hid.getActiveProduct() !== product) this.hid.rescan();
   }
 
-  /** Tray "Toggle Layer Lens". Deliberately the same behaviour as the Lens key's
-   * own TAP (onOverlayTapAction) — the two are the user's two ways of saying
-   * "show/hide it now" and must stay interchangeable. */
+  /** Tray "Toggle Layer Lens", and a relaunch with --toggle-lens (see
+   * main/index.ts). Deliberately the same behaviour as the Lens key's own TAP
+   * (onOverlayTapAction) — they are all the user saying "show/hide it now" and
+   * must stay interchangeable. */
   toggleOverlay(): void {
     if (!this.overlayReadyFor("Toggle")) return;
     this.clearLayerChangeHideTimer();
