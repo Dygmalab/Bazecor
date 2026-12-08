@@ -45,7 +45,11 @@ const AUTO_SHOW_DURATION_STEPS_S = [2, 4, 6, 8, 10];
 
 /** Layer change display time submenu. Same as the opacity one: the title shows the exact
  * value and the closest step gets the check. Disabled, like in Preferences, while
- * "Show on layer change" is off, since it has no effect then. */
+ * "Show on layer change" is off, since it has no effect then.
+ *
+ * The title is kept short and leans on the "Show on layer change" item right
+ * above it: on Linux the desktop draws this menu, and a panel with a
+ * fixed-width menu cut "Layer change display time (3s)" off before the value. */
 function buildAutoShowDurationMenu(durationMs: number, autoShow: boolean): Electron.MenuItemConstructorOptions {
   const seconds = durationMs / 1000;
   const lastStep = AUTO_SHOW_DURATION_STEPS_S[AUTO_SHOW_DURATION_STEPS_S.length - 1];
@@ -54,7 +58,7 @@ function buildAutoShowDurationMenu(durationMs: number, autoShow: boolean): Elect
     Math.max(AUTO_SHOW_DURATION_STEPS_S[0], Math.round(seconds / AUTO_SHOW_DURATION_STEP_S) * AUTO_SHOW_DURATION_STEP_S),
   );
   return {
-    label: `Layer change display time (${seconds}s)`,
+    label: `Display time (${seconds}s)`,
     enabled: autoShow,
     submenu: AUTO_SHOW_DURATION_STEPS_S.map(step => ({
       label: `${step}s`,
