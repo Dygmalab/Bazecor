@@ -10,8 +10,15 @@ import { removeIPCs } from "./setup/configureIPCs";
 import configureAutoUpdate from "./setup/configureAutoUpdate";
 import configureLens from "./setup/configureLens";
 import configureTray, { openMainWindow } from "./setup/configureTray";
-import { getRunInBackground } from "../lens/main/lens-settings";
-import { overlayController } from "../lens/main/overlay-controller";
+import { getLensSettings, getRunInBackground } from "../lens/main/lens-settings";
+import {
+  overlayController,
+  setOverlayAutoShow,
+  setOverlayAutoShowDuration,
+  setOverlayOpacity,
+  setResizeMode,
+} from "../lens/main/overlay-controller";
+import { LensCommand, needsRunningInstance, parseLensCommands, resolveSwitch } from "../lens/main/lens-cli";
 import { isAppQuitting, markAppQuitting } from "./managers/AppLifecycle";
 
 if (process.env.NODE_ENV === "development") {
@@ -28,6 +35,34 @@ if (require("electron-squirrel-startup")) {
   app.quit();
 }
 
+/** Carries out one flag handed over by a second launch (see lens-cli.ts). The
+ * Lens ones go through the functions the tray items call, so a setting is
+ * saved, applied and shown everywhere the same way. */
+function runLensCommand(command: LensCommand): void {
+  switch (command.kind) {
+    case "toggle-overlay":
+      overlayController.toggleOverlay();
+      break;
+    case "resize-mode":
+      setResizeMode(resolveSwitch(command.value, getLensSettings().resizeMode));
+      break;
+    case "auto-show":
+      setOverlayAutoShow(resolveSwitch(command.value, getLensSettings().overlayAutoShow));
+      break;
+    case "display-time":
+      setOverlayAutoShowDuration(command.ms);
+      break;
+    case "opacity":
+      setOverlayOpacity(command.opacity);
+      break;
+    case "quit":
+      markAppQuitting();
+      app.quit();
+      break;
+    default:
+  }
+}
+
 // A second launch (e.g. from the login item while already tray-resident) must
 // focus the existing instance instead of spawning a second overlay/tray.
 if (!app.requestSingleInstanceLock()) {
@@ -38,19 +73,27 @@ if (!app.requestSingleInstanceLock()) {
   // The primary instance has already been handed our argv by then, so there is
   // nothing left for this process to do.
   app.exit(0);
+} else if (needsRunningInstance(parseLensCommands(process.argv))) {
+  // We got the lock, so no Bazecor is running, and these flags only talk to one
+  // that is. Starting the whole app because a script asked it to quit, or to
+  // change the overlay's opacity, would be the opposite of what was asked.
+  process.stderr.write("Bazecor is not running\n");
+  app.exit(1);
 } else {
   app.on("second-instance", (_event, argv) => {
     // Relaunching with a flag is how the outside world drives Layer Lens: the
     // single-instance lock hands the arguments to the running app, so
     // `Bazecor --toggle-lens` from a keybind, a script, or a desktop shell
-    // toggles the overlay instead of opening a second copy. The tray item and
-    // the keyboard's own Lens key are otherwise the only ways to do that, on
-    // every platform.
-    if (argv.includes("--toggle-lens")) {
-      overlayController.toggleOverlay();
+    // toggles the overlay instead of opening a second copy. The tray menu and
+    // the keyboard's own Lens key are otherwise the only ways in, on every
+    // platform. lens-cli.ts lists the flags.
+    const { commands, rejected } = parseLensCommands(argv);
+    rejected.forEach(arg => log.warn(`[Lens] Ignoring ${arg}: not a value this flag takes`));
+    if (commands.length === 0 && rejected.length === 0) {
+      openMainWindow();
       return;
     }
-    openMainWindow();
+    commands.forEach(runLensCommand);
   });
 }
 
