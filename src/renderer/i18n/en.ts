@@ -899,6 +899,14 @@ const English = {
       flashCardOverlay5: "This makes the keyboard secure against undesired firmware modifications.",
       noInternetConnection:
         "We were unable to download the firmware you requested from GitHub. Please, check your internet connection and GitHub's status or try again later.",
+      rateLimitTitle: "GitHub API rate limit exceeded",
+      rateLimitDescription:
+        "Bazecor fetches firmware releases from GitHub, and the hourly request limit for your current network (IP address) has been reached. This commonly happens on shared office networks or VPNs.",
+      rateLimitSuggestion:
+        "Wait for the limit to reset, or temporarily switch networks / disconnect from your VPN and click Retry.",
+      rateLimitResetPrefix: "Rate limit resets at",
+      genericErrorTitle: "Something went wrong",
+      genericErrorFallback: "Contact our support team for more details.",
       progressCardStatus1: "1. Hold the Key",
       progressCardStatus2: "2. Release the Key. Updating the Firmware",
       progressCardStatus3: "3. Restoring your Layers",

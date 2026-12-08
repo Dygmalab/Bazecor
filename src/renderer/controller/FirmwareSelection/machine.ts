@@ -82,7 +82,7 @@ const FirmwareSelection = setup({
             () => {
               log.warn("error");
             },
-            assign({ error: event => event as any }),
+            assign({ error: ({ event }) => event as any }),
           ],
         },
       },
@@ -112,7 +112,7 @@ const FirmwareSelection = setup({
         },
         onError: {
           target: "failure",
-          actions: [assign({ error: event => event as any })],
+          actions: [assign({ error: ({ event }) => event as any })],
         },
       },
     },
@@ -165,7 +165,7 @@ const FirmwareSelection = setup({
         },
         onError: {
           target: "failure",
-          actions: [assign({ error: event => event as any })],
+          actions: [assign({ error: ({ event }) => event as any })],
         },
       },
     },

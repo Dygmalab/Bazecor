@@ -30,7 +30,8 @@ export interface RETRY {
 
 export interface ERROR {
   readonly type: "error-event";
-  readonly error: Error;
+  readonly error: any;
+  readonly device?: any;
 }
 
 export type Events = AutoInit | NEXT | RETRY | ERROR;
