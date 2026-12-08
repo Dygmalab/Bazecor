@@ -184,6 +184,14 @@ function preventOverlayResize(e: { preventDefault(): void }): void {
 // XDG_SESSION_TYPE / WAYLAND_DISPLAY only say what the session could offer.
 const WAYLAND = process.platform === "linux" && app.commandLine.getSwitchValue("ozone-platform") === "wayland";
 let resizableSyncTimer: ReturnType<typeof setTimeout> | null = null;
+// How long after a show the hints are lifted — see scheduleResizableSync().
+const RESIZABLE_SYNC_MS = 1000;
+// The same for a window that has not been through a lift yet: past the last of
+// the nudges forceFirstFrames() gives a first show (2.5 s).
+const FIRST_SHOW_RESIZABLE_SYNC_MS = 3000;
+// False until this window has stayed up for a whole lift delay. Until then it
+// is treated as never having been mapped.
+let overlayMappedBefore = false;
 
 function cancelResizableSync(): void {
   if (resizableSyncTimer) {
@@ -203,17 +211,28 @@ function cancelResizableSync(): void {
  * overlay tiled into the layout instead of floated. 1s loses only "resize
  * available a beat after the overlay appears", so err far on the late side.
  * (A compositor window rule floating the overlay by title — "Dygma Lens" —
- * makes this race harmless entirely; see the Wayland note above.) */
+ * makes this race harmless entirely; see the Wayland note above.)
+ *
+ * A window's first show needs longer still. On Hyprland it does not map until
+ * about 1.1 s after the show (see forceFirstFrames()), so a lift at 1 s came
+ * first every time: with Resize Mode on, the first press after a launch tiled
+ * the overlay, and the tiled size was then adopted as the overlay's own. Until
+ * the window has been through one lift, the wait runs past the end of that
+ * first-show schedule instead. */
 function scheduleResizableSync(): void {
   if (!WAYLAND) return;
   cancelResizableSync();
-  resizableSyncTimer = setTimeout(() => {
-    resizableSyncTimer = null;
-    const win = getWin();
-    if (win && !win.isDestroyed() && overlayStyleApplied && win.isVisible()) {
-      win.setResizable(getLensSettings().resizeMode);
-    }
-  }, 1000);
+  resizableSyncTimer = setTimeout(
+    () => {
+      resizableSyncTimer = null;
+      const win = getWin();
+      if (win && !win.isDestroyed() && overlayStyleApplied && win.isVisible()) {
+        overlayMappedBefore = true;
+        win.setResizable(getLensSettings().resizeMode);
+      }
+    },
+    overlayMappedBefore ? RESIZABLE_SYNC_MS : FIRST_SHOW_RESIZABLE_SYNC_MS,
+  );
 }
 
 /** Wayland replacement for guardOverlayBounds: instead of snapping external
@@ -465,6 +484,8 @@ export function createOverlayWindow(onReady: () => void, showOnStart: boolean): 
   // Adopt last session's saved bounds (if still on-screen) so applyOverlayMode(true)
   // on ready-to-show places the overlay where the user left it.
   restoreOverlayBounds();
+  // A new window has never been mapped, whatever the one before it had.
+  overlayMappedBefore = false;
   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
 
   const w = new BrowserWindow({
@@ -721,7 +742,9 @@ export function applyResizeModeLive(v: boolean): void {
   win.setIgnoreMouseEvents(!v);
   // Wayland: the compositor does the resizing (see the Wayland block above), so
   // the fixed-size hints follow Resize Mode directly while the window is mapped.
-  if (WAYLAND && win.isVisible()) win.setResizable(v);
+  // A lift waits for a sync that is still pending, though: until it fires the
+  // window may not have mapped, and it reads this setting when it does.
+  if (WAYLAND && win.isVisible() && !(v && resizableSyncTimer)) win.setResizable(v);
   win.webContents
     .executeJavaScript(v ? `document.body.classList.add('resize-mode');` : `document.body.classList.remove('resize-mode');`)
     .catch(() => {});

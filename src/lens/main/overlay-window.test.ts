@@ -3,27 +3,53 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 // The overlay window, reduced to what showing, hiding and fading touch.
 const fake = vi.hoisted(() => {
   let opacity = 1;
+  let visible = false;
+  let resizable = false;
   const send = vi.fn();
-  const hide = vi.fn();
+  const hide = vi.fn(() => {
+    visible = false;
+  });
+  const show = vi.fn(() => {
+    visible = true;
+  });
+  const setResizable = vi.fn((v: boolean) => {
+    resizable = v;
+  });
   const win = {
     isDestroyed: () => false,
-    isResizable: () => false,
-    setResizable: vi.fn(),
-    show: vi.fn(),
-    showInactive: vi.fn(),
+    isVisible: () => visible,
+    isResizable: () => resizable,
+    setResizable,
+    show,
+    showInactive: show,
     hide,
     // Windows and macOS fade the window itself; Linux tells the page.
     getOpacity: () => opacity,
     setOpacity: (v: number) => {
       opacity = v;
     },
-    webContents: { send, invalidate: vi.fn() },
+    getBounds: () => ({ x: 0, y: 0, width: 997, height: 462 }),
+    setBounds: vi.fn(),
+    setAlwaysOnTop: vi.fn(),
+    setIgnoreMouseEvents: vi.fn(),
+    on: vi.fn(),
+    removeListener: vi.fn(),
+    webContents: { send, invalidate: vi.fn(), executeJavaScript: vi.fn(async () => undefined) },
   };
-  return { win, send, hide };
+  return {
+    win,
+    send,
+    hide,
+    setResizable,
+    // What Chromium reports as --ozone-platform; "wayland" is the native backend.
+    ozonePlatform: "",
+    // Not in overlay mode by default, which keeps showOverlay() clear of the window styling.
+    settings: { overlayMode: false, opacity: 1, resizeMode: false },
+  };
 });
 
 vi.mock("electron", () => ({
-  app: { commandLine: { getSwitchValue: () => "" } },
+  app: { commandLine: { getSwitchValue: () => fake.ozonePlatform } },
   BrowserWindow: class {},
   screen: {},
 }));
@@ -36,8 +62,7 @@ vi.mock("../../main/managers/LensOverlay", () => ({ default: { getWindow: () => 
 vi.mock("../../main/managers/Window", () => ({ default: { getWindow: (): null => null } }));
 
 vi.mock("./lens-settings", () => ({
-  // Not in overlay mode, which keeps showOverlay() clear of the window styling.
-  getLensSettings: () => ({ overlayMode: false, opacity: 1, resizeMode: false }),
+  getLensSettings: () => fake.settings,
   getOverlayBounds: (): null => null,
   setOverlayBounds: vi.fn(),
 }));
@@ -136,5 +161,96 @@ describe("hiding the overlay on a layer change", () => {
     vi.advanceTimersByTime(3000);
 
     expect(layersSent()).toEqual([2]);
+  });
+});
+
+describe("lifting the fixed-size hints on Wayland", () => {
+  const realPlatform = process.platform;
+  const lifts = () => fake.setResizable.mock.calls.filter(([resizable]) => resizable).length;
+
+  /** A fresh window module whose window has never been shown. */
+  async function newOverlay() {
+    vi.resetModules();
+    fake.setResizable.mockClear();
+    return import("./overlay-window");
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    Object.defineProperty(process, "platform", { value: "linux" });
+    fake.ozonePlatform = "wayland";
+    fake.settings = { overlayMode: true, opacity: 1, resizeMode: true };
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    Object.defineProperty(process, "platform", { value: realPlatform });
+    fake.ozonePlatform = "";
+    fake.settings = { overlayMode: false, opacity: 1, resizeMode: false };
+  });
+
+  test("a window's first show waits out the first-frame schedule, later shows only a second", async () => {
+    const { showOverlay, hideOverlay } = await newOverlay();
+
+    // A lift before the surface has mapped gets the overlay tiled, and a first
+    // show can take more than a second to map.
+    showOverlay();
+    vi.advanceTimersByTime(2900);
+    expect(lifts()).toBe(0);
+    vi.advanceTimersByTime(200);
+    expect(lifts()).toBe(1);
+
+    hideOverlay();
+    vi.advanceTimersByTime(1000);
+    fake.setResizable.mockClear();
+
+    showOverlay();
+    vi.advanceTimersByTime(900);
+    expect(lifts()).toBe(0);
+    vi.advanceTimersByTime(200);
+    expect(lifts()).toBe(1);
+  });
+
+  test("hidden again before that first lift, the next show still counts as a first one", async () => {
+    const { showOverlay, hideOverlay } = await newOverlay();
+
+    showOverlay();
+    vi.advanceTimersByTime(500);
+    hideOverlay();
+    vi.advanceTimersByTime(1000);
+
+    showOverlay();
+    vi.advanceTimersByTime(1500);
+    expect(lifts()).toBe(0);
+    vi.advanceTimersByTime(1600);
+    expect(lifts()).toBe(1);
+  });
+
+  test("turning Resize Mode on during the wait does not lift early", async () => {
+    fake.settings.resizeMode = false;
+    const { showOverlay, applyResizeModeLive } = await newOverlay();
+
+    showOverlay();
+    vi.advanceTimersByTime(500);
+    fake.settings.resizeMode = true;
+    applyResizeModeLive(true);
+    expect(lifts()).toBe(0);
+
+    // The pending sync picks the setting up when it fires.
+    vi.advanceTimersByTime(2600);
+    expect(lifts()).toBe(1);
+  });
+
+  test("once the window has been up, turning Resize Mode on lifts at once", async () => {
+    fake.settings.resizeMode = false;
+    const { showOverlay, applyResizeModeLive } = await newOverlay();
+
+    showOverlay();
+    vi.advanceTimersByTime(3100);
+    expect(lifts()).toBe(0);
+
+    fake.settings.resizeMode = true;
+    applyResizeModeLive(true);
+    expect(lifts()).toBe(1);
   });
 });
