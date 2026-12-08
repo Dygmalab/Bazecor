@@ -393,8 +393,6 @@ class OverlayController {
    * must stay interchangeable. */
   toggleOverlay(): void {
     if (!this.overlayReadyFor("Toggle")) return;
-    this.clearLayerChangeHideTimer();
-    this.layerAutoShowActive = false;
     // Toggle off what's actually on screen, not off `overlayActive`: the two
     // can legitimately differ (the overlay starts hidden when the user left it
     // hidden, and the Lens key's TAP hides it without touching overlayActive),
@@ -406,6 +404,36 @@ class OverlayController {
     // to kill LENS TAP / LENS HOLD until the tray showed it again — a hidden
     // overlay must stay summonable from the keyboard.
     this.overlayActive = true;
+    this.toggleUserVisible("Toggle");
+  }
+
+  /**
+   * The one "show/hide it now" decision, shared by the Lens key's TAP and the
+   * tray item. It toggles what is on screen, with one exception: an overlay
+   * that is up only because of the layer-change auto-show.
+   *
+   * That one Lens put there itself and will take away again on its own, so it
+   * isn't the user's "shown" to toggle off. The gesture claims it instead: it
+   * stays up, it is remembered as shown, and the auto-hide is called off.
+   *
+   * Without the exception a Lens key that lives on a layer can never turn Lens
+   * on. The layer change needed to reach the key shows the overlay first, the
+   * tap then finds it "visible" and hides it — and with "Show on layer change"
+   * on, hiding is all a tap can ever do.
+   */
+  private toggleUserVisible(gesture: string): void {
+    const autoShown = this.layerAutoShowActive && isOverlayVisible();
+    this.clearLayerChangeHideTimer();
+    this.layerAutoShowActive = false;
+    if (autoShown) {
+      log.verbose(`[Lens] ${gesture} → keeping the overlay the layer change put up`);
+      // Already on screen (or about to fade in), so there is nothing to show —
+      // going through setUserVisible(true) would restart the fade from zero.
+      setLastOverlayShown(true);
+      this.pendingShow = false;
+      return;
+    }
+    log.verbose(`[Lens] ${gesture} → toggling visibility (currently ${isOverlayVisible() ? "visible" : "hidden"})`);
     this.setUserVisible(!isOverlayVisible());
   }
 
@@ -533,10 +561,7 @@ class OverlayController {
       log.verbose("[Lens] TAP ignored — overlay gestures are switched off");
       return;
     }
-    this.clearLayerChangeHideTimer();
-    this.layerAutoShowActive = false;
-    log.verbose(`[Lens] TAP action → toggling visibility (currently ${isOverlayVisible() ? "visible" : "hidden"})`);
-    this.setUserVisible(!isOverlayVisible());
+    this.toggleUserVisible("TAP action");
   }
 
   private onOverlayHoldStart(): void {
