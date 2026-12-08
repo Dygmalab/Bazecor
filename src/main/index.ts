@@ -9,8 +9,8 @@ import { addUSBListeners, removeUSBListeners } from "./setup/configureUSB";
 import { removeIPCs } from "./setup/configureIPCs";
 import configureAutoUpdate from "./setup/configureAutoUpdate";
 import configureLens from "./setup/configureLens";
-import configureTray, { openMainWindow } from "./setup/configureTray";
-import { getLensSettings, getRunInBackground } from "../lens/main/lens-settings";
+import configureTray, { applyTrayIcon, openMainWindow } from "./setup/configureTray";
+import { getLensSettings, getRunInBackground, getTrayIcon } from "../lens/main/lens-settings";
 import {
   overlayController,
   setOverlayAutoShow,
@@ -54,6 +54,9 @@ function runLensCommand(command: LensCommand): void {
       break;
     case "opacity":
       setOverlayOpacity(command.opacity);
+      break;
+    case "tray-icon":
+      applyTrayIcon(resolveSwitch(command.value, getTrayIcon()));
       break;
     case "quit":
       markAppQuitting();

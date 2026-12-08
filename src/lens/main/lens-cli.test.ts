@@ -25,6 +25,10 @@ describe("Reading the Lens flags from a command line", () => {
     expect(parseLensCommands([`--lens-auto-show=${value}`]).commands).toEqual([{ kind: "auto-show", value }]);
   });
 
+  it.each(["on", "off", "toggle"] as const)("reads --tray-icon=%s", value => {
+    expect(parseLensCommands([`--tray-icon=${value}`]).commands).toEqual([{ kind: "tray-icon", value }]);
+  });
+
   it("reads the display time in seconds and hands it on in milliseconds", () => {
     expect(parseLensCommands(["--lens-display-time=4"]).commands).toEqual([{ kind: "display-time", ms: 4000 }]);
     expect(parseLensCommands(["--lens-display-time=2.5"]).commands).toEqual([{ kind: "display-time", ms: 2500 }]);
@@ -57,12 +61,16 @@ describe("Reading the Lens flags from a command line", () => {
     "--lens-opacity=0x50",
     "--lens-opacity= 50",
     "--lens-opacity=50%",
+    "--tray-icon",
+    "--tray-icon=hidden",
   ])("rejects %s without turning it into a command", arg => {
     expect(parseLensCommands(["Bazecor", arg])).toEqual({ commands: [], rejected: [arg] });
   });
 
   it("leaves flags that only start like one of ours alone", () => {
-    expect(parseLensCommands(["--lens-opacity-max=50", "--toggle-lens=1", "--quit=now", "--quitting"])).toEqual({
+    expect(
+      parseLensCommands(["--lens-opacity-max=50", "--toggle-lens=1", "--quit=now", "--quitting", "--tray-icons=off"]),
+    ).toEqual({
       commands: [],
       rejected: [],
     });
@@ -70,12 +78,16 @@ describe("Reading the Lens flags from a command line", () => {
 });
 
 describe("Flags that need a Bazecor already running", () => {
-  it.each(["--quit", "--lens-opacity=80", "--lens-resize-mode=on", "--lens-auto-show=toggle", "--lens-display-time=4"])(
-    "%s does",
-    arg => {
-      expect(needsRunningInstance(parseLensCommands(["Bazecor", arg]))).toBe(true);
-    },
-  );
+  it.each([
+    "--quit",
+    "--lens-opacity=80",
+    "--lens-resize-mode=on",
+    "--lens-auto-show=toggle",
+    "--lens-display-time=4",
+    "--tray-icon=off",
+  ])("%s does", arg => {
+    expect(needsRunningInstance(parseLensCommands(["Bazecor", arg]))).toBe(true);
+  });
 
   it("a flag of ours with a bad value does too, so a typo never opens the app", () => {
     expect(needsRunningInstance(parseLensCommands(["Bazecor", "--lens-opacity=lots"]))).toBe(true);

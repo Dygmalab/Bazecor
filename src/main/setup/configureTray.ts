@@ -7,7 +7,14 @@ import Window from "../managers/Window";
 import createWindow from "../createWindow";
 import { markAppQuitting } from "../managers/AppLifecycle";
 import { quoteDesktopExecArg } from "../utils/desktopEntry";
-import { getLensSettings, getRunInBackground, onLensSettingsChanged, setRunInBackground } from "../../lens/main/lens-settings";
+import {
+  getLensSettings,
+  getRunInBackground,
+  getTrayIcon,
+  onLensSettingsChanged,
+  setRunInBackground,
+  setTrayIcon,
+} from "../../lens/main/lens-settings";
 import {
   overlayController,
   setOverlayAutoShow,
@@ -220,12 +227,28 @@ function applyLoginItem(enabled: boolean): void {
   }
 }
 
+/** The tray icon belongs to background mode, and can be turned off on its own. */
+function syncTray(): void {
+  if (getRunInBackground() && getTrayIcon()) createTray();
+  else destroyTray();
+}
+
 /** Persists the run-in-background setting and applies its side effects (tray + login item). */
 export function applyRunInBackground(v: boolean): void {
   setRunInBackground(v);
-  if (v) createTray();
-  else destroyTray();
+  syncTray();
   applyLoginItem(v);
+}
+
+/**
+ * Persists whether background mode shows a tray icon, and adds or removes the
+ * icon to match. For a desktop that already has everything the tray menu
+ * offers somewhere else (see lens-cli.ts), where the icon is only in the way.
+ * Bazecor keeps running without it; launching Bazecor again opens its window.
+ */
+export function applyTrayIcon(v: boolean): void {
+  setTrayIcon(v);
+  syncTray();
 }
 
 const configureTray = () => {
@@ -239,10 +262,8 @@ const configureTray = () => {
     if (event.defaultPrevented) return;
     markAppQuitting();
   });
-  if (getRunInBackground()) {
-    createTray();
-    applyLoginItem(true);
-  }
+  syncTray();
+  if (getRunInBackground()) applyLoginItem(true);
 };
 
 export default configureTray;

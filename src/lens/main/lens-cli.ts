@@ -11,6 +11,7 @@
  *   --lens-auto-show=on|off|toggle     "Show on layer change"
  *   --lens-display-time=<seconds>      how long a layer change keeps it up
  *   --lens-opacity=<percent>           overlay opacity
+ *   --tray-icon=on|off|toggle          the tray icon itself
  *   --quit                             quit the running Bazecor
  *
  * This file only reads the arguments, so it can be tested without Electron.
@@ -24,6 +25,7 @@ export type LensCommand =
   | { kind: "auto-show"; value: LensSwitch }
   | { kind: "display-time"; ms: number }
   | { kind: "opacity"; opacity: number }
+  | { kind: "tray-icon"; value: LensSwitch }
   | { kind: "quit" };
 
 export interface ParsedLensCommands {
@@ -64,6 +66,10 @@ function readValueFlag(name: string, value: string): LensCommand | null | undefi
     case "--lens-opacity": {
       const percent = readDecimal(value);
       return percent === null ? null : { kind: "opacity", opacity: percent / 100 };
+    }
+    case "--tray-icon": {
+      const v = readSwitch(value);
+      return v && { kind: "tray-icon", value: v };
     }
     default:
       return undefined;
