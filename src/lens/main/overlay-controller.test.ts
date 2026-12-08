@@ -113,9 +113,17 @@ vi.mock("./overlay-window", () => ({
 async function startLens() {
   vi.resetModules();
   const { overlayController } = await import("./overlay-controller");
-  const { showOverlay } = await import("./overlay-window");
+  const { showOverlay, hideOverlay, pushActiveLayer } = await import("./overlay-window");
   overlayController.enable();
-  return { overlayController, showOverlay: vi.mocked(showOverlay) };
+  // The mocked window module outlives a test, and starting up already tells the
+  // renderer the resting layer; the tests are about what happens after that.
+  [showOverlay, hideOverlay, pushActiveLayer].forEach(mock => vi.mocked(mock).mockClear());
+  return {
+    overlayController,
+    showOverlay: vi.mocked(showOverlay),
+    hideOverlay: vi.mocked(hideOverlay),
+    pushActiveLayer: vi.mocked(pushActiveLayer),
+  };
 }
 
 const changeLayer = (layer: number) => fake.hid?.emit("layer-change", { layer });
@@ -207,5 +215,93 @@ describe("Lens key that lives on a layer", () => {
     changeLayer(LENS_KEY_LAYER);
     tapLensKey();
     expect(fake.visible).toBe(false);
+  });
+});
+
+describe("Letting go of the layer the overlay came up for", () => {
+  const HELD_LAYER = 2;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    Object.assign(fake, { hid: null, alive: false, visible: false, rememberedShown: false, autoShow: true });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("the overlay fades out on the layer that was held, and gets the new one with the hide", async () => {
+    const { hideOverlay, pushActiveLayer } = await startLens();
+
+    changeLayer(HELD_LAYER);
+    expect(pushActiveLayer.mock.calls).toEqual([[HELD_LAYER]]);
+
+    changeLayer(DEFAULT_LAYER);
+    // Not sent ahead of the fade, which would repaint the overlay mid-fade...
+    expect(pushActiveLayer.mock.calls).toEqual([[HELD_LAYER]]);
+    // ...but passed along with the hide, to be sent once the fade is done.
+    expect(hideOverlay.mock.calls).toEqual([[DEFAULT_LAYER]]);
+  });
+
+  test("an overlay the user put up follows the keyboard straight away", async () => {
+    const { hideOverlay, pushActiveLayer } = await startLens();
+    tapLensKey();
+    expect(fake.visible).toBe(true);
+
+    changeLayer(HELD_LAYER);
+    changeLayer(DEFAULT_LAYER);
+
+    expect(pushActiveLayer.mock.calls).toEqual([[HELD_LAYER], [DEFAULT_LAYER]]);
+    expect(hideOverlay).not.toHaveBeenCalled();
+    expect(fake.visible).toBe(true);
+  });
+
+  test("so does one that a tap kept after the layer change put it up", async () => {
+    const { hideOverlay, pushActiveLayer } = await startLens();
+
+    changeLayer(HELD_LAYER);
+    tapLensKey();
+    changeLayer(DEFAULT_LAYER);
+
+    expect(pushActiveLayer.mock.calls).toEqual([[HELD_LAYER], [DEFAULT_LAYER]]);
+    expect(hideOverlay).not.toHaveBeenCalled();
+  });
+
+  test("with the overlay hidden, the renderer is still told at once", async () => {
+    fake.autoShow = false;
+    const { hideOverlay, pushActiveLayer } = await startLens();
+
+    changeLayer(HELD_LAYER);
+    changeLayer(DEFAULT_LAYER);
+
+    expect(pushActiveLayer.mock.calls).toEqual([[HELD_LAYER], [DEFAULT_LAYER]]);
+    expect(hideOverlay).not.toHaveBeenCalled();
+  });
+
+  test("moving between two held layers repaints the overlay; only the return to rest waits", async () => {
+    const { hideOverlay, pushActiveLayer } = await startLens();
+
+    changeLayer(HELD_LAYER);
+    changeLayer(HELD_LAYER + 1);
+    changeLayer(HELD_LAYER);
+    expect(pushActiveLayer.mock.calls).toEqual([[HELD_LAYER], [HELD_LAYER + 1], [HELD_LAYER]]);
+    expect(hideOverlay).not.toHaveBeenCalled();
+
+    changeLayer(DEFAULT_LAYER);
+    expect(pushActiveLayer).toHaveBeenCalledTimes(3);
+    expect(hideOverlay.mock.calls).toEqual([[DEFAULT_LAYER]]);
+  });
+
+  test("after the timeout has already hidden it, there is no fade to wait for", async () => {
+    const { hideOverlay, pushActiveLayer } = await startLens();
+
+    // A layer lock rather than a hold: the overlay times out while still on it.
+    changeLayer(HELD_LAYER);
+    vi.advanceTimersByTime(AUTO_SHOW_DURATION_MS);
+    expect(hideOverlay.mock.calls).toEqual([[]]);
+
+    changeLayer(DEFAULT_LAYER);
+    expect(pushActiveLayer.mock.calls).toEqual([[HELD_LAYER], [DEFAULT_LAYER]]);
+    expect(hideOverlay).toHaveBeenCalledTimes(1);
   });
 });

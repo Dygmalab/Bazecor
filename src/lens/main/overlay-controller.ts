@@ -514,11 +514,11 @@ class OverlayController {
 
     this.hid.on("layer-change", ({ layer }) => {
       this.activeLayer = layer;
-      pushActiveLayer(layer);
       const defaultLayer = this.currentModel?.defaultLayer ?? 0;
       if (layer === defaultLayer) {
-        this.onLayerChangeRelease();
+        this.onLayerChangeRelease(layer);
       } else {
+        pushActiveLayer(layer);
         this.onLayerChangeAutoShow();
       }
     });
@@ -663,11 +663,21 @@ class OverlayController {
   // whatever momentary layer-shift key caused the earlier change — hide right away
   // instead of waiting out the fallback timeout, but only if we're the ones who
   // showed it (don't clobber a window the user opened some other way).
-  private onLayerChangeRelease(): void {
+  private onLayerChangeRelease(layer: number): void {
     this.clearLayerChangeHideTimer();
-    if (!this.layerAutoShowActive) return;
+    if (!this.layerAutoShowActive) {
+      // Not ours to hide — up because the user asked for it, or not up at all —
+      // so it just follows the keyboard.
+      pushActiveLayer(layer);
+      return;
+    }
     this.layerAutoShowActive = false;
-    hideOverlay();
+    // The overlay is on its way out, showing the layer that was being held.
+    // It keeps that layer while it fades instead of being repainted with the
+    // one being returned to; hideOverlay() hands the renderer the new layer
+    // once nothing of it is visible.
+    log.verbose(`[Lens] Layer ${layer} held back until the overlay has faded out`);
+    hideOverlay(layer);
   }
 }
 

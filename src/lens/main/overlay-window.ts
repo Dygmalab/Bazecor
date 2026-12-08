@@ -391,6 +391,8 @@ const FADE_OUT_DURATION_MS = 150;
 const FADE_INTERVAL_MS = 16;
 let fadeTimer: ReturnType<typeof setInterval> | null = null;
 let fadeDelayTimer: ReturnType<typeof setTimeout> | null = null;
+// The tail of a fade-out that held a layer back — see hideOverlay().
+let hideAfterRepaintTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function stopFade(): void {
   if (fadeTimer) {
@@ -401,6 +403,31 @@ export function stopFade(): void {
     clearTimeout(fadeDelayTimer);
     fadeDelayTimer = null;
   }
+  if (hideAfterRepaintTimer) {
+    clearTimeout(hideAfterRepaintTimer);
+    hideAfterRepaintTimer = null;
+  }
+}
+
+// How long the overlay stays up, fully transparent, after a fade-out so the
+// renderer can repaint a layer that was held back for the fade — see
+// hideOverlay(). The window has been on screen and painting all along, so this
+// only has to cover a repaint of live content; the controller's
+// LAYER_PAINT_SETTLE_MS is longer because it waits on a window that has only
+// just been shown.
+const HELD_LAYER_REPAINT_MS = 100;
+
+// A layer the renderer has not been told about yet, because the overlay was
+// fading out on the one before it. null while the renderer is up to date.
+let heldLayer: number | null = null;
+
+/** Hands the renderer the layer hideOverlay() held back. False if there was none. */
+function releaseHeldLayer(): boolean {
+  if (heldLayer === null) return false;
+  const layer = heldLayer;
+  heldLayer = null;
+  if (overlayAlive()) getWin()!.webContents.send("lens:active-layer", layer);
+  return true;
 }
 
 // The window is never destroyed while hidden — its content stays fully rendered — so a
@@ -598,6 +625,9 @@ export function showOverlay(fadeDelayMs = 0): void {
   const win = getWin();
   if (!win) return;
   overlayVisible = true;
+  // Back before a fade-out had finished: the renderer is still on the layer
+  // that fade was holding it to.
+  releaseHeldLayer();
   const settings = getLensSettings();
   // Only (re)apply overlay styling (bounds/opacity/always-on-top/CSS) once; hideOverlay()
   // never tears it down, so reapplying it on every show causes a visible flash.
@@ -625,17 +655,40 @@ export function showOverlay(fadeDelayMs = 0): void {
   }, fadeDelayMs);
 }
 
-export function hideOverlay(): void {
+/**
+ * Fades the overlay out and hides it.
+ *
+ * `layerOnceFaded` is for a hide that a layer change caused: the key holding
+ * the layer the overlay is showing was let go. Told of that change at once, the
+ * renderer repaints the overlay on the layer being returned to while it is
+ * still fading, so the last thing on screen is a keyboard the user was not
+ * looking at. Passed here instead, the layer is held back until the fade has
+ * finished and reaches the renderer then, with the window transparent but
+ * still up: a hidden window paints nothing, so one that went into hiding on the
+ * old layer would open its next reveal on it.
+ */
+export function hideOverlay(layerOnceFaded?: number): void {
   const win = getWin();
   if (!win) return;
   overlayVisible = false;
+  if (layerOnceFaded !== undefined) heldLayer = layerOnceFaded;
   cancelResizableSync();
-  fadeWindowOpacity(0, FADE_OUT_DURATION_MS, () => {
+  const hide = () => {
     const w = getWin();
     if (!w) return;
     // Wayland: back to fixed-size while hidden so the next map floats again.
     if (WAYLAND && overlayStyleApplied && w.isResizable()) w.setResizable(false);
     w.hide();
+  };
+  fadeWindowOpacity(0, FADE_OUT_DURATION_MS, () => {
+    if (!releaseHeldLayer()) {
+      hide();
+      return;
+    }
+    hideAfterRepaintTimer = setTimeout(() => {
+      hideAfterRepaintTimer = null;
+      if (!overlayVisible) hide();
+    }, HELD_LAYER_REPAINT_MS);
   });
 }
 
@@ -743,6 +796,8 @@ export function pushModel(model: KeyboardModel): void {
 }
 
 export function pushActiveLayer(layer: number): void {
+  // Newer than anything a fade-out is holding back.
+  heldLayer = null;
   if (overlayAlive()) getWin()!.webContents.send("lens:active-layer", layer);
 }
 
