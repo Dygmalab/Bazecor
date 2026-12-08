@@ -294,8 +294,8 @@ body.overlay .board {
 }
 /* No overlay-specific sizing for .keyboard-sizer/.keyboard-view/svg below —
    they just inherit the base 100%/100% rules. The window itself is locked to
-   the active keyboard's exact aspect ratio (KEYBOARD_ASPECT_RATIO in
-   src/lens/main/overlay-window.ts), so filling 100%x100% here never needs a
+   the active keyboard's exact aspect ratio (that of its LENS_VIEW_BOX entry in
+   src/lens/shared/constants.ts), so filling 100%x100% here never needs a
    separate shrink-to-fit calc — a second, independently-tuned sizing formula
    (this used to have its own max-width/padding-bottom guess) is exactly what
    kept leaving a gap between the window edges and the visible keyboard, since
