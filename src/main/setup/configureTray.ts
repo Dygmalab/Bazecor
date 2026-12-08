@@ -35,6 +35,7 @@ export function openMainWindow(): void {
 // Checkmark state the currently installed menu was built with, so refreshTrayMenu()
 // can skip the rebuild when nothing it shows has changed.
 let menuAutoShow: boolean | null = null;
+let menuResizeMode: boolean | null = null;
 let menuOpacity: number | null = null;
 let menuAutoShowDuration: number | null = null;
 
@@ -88,12 +89,21 @@ function buildOpacityMenu(opacity: number): Electron.MenuItemConstructorOptions 
 function buildTrayMenu(): Menu {
   const settings = getLensSettings();
   menuAutoShow = settings.overlayAutoShow;
+  menuResizeMode = settings.resizeMode;
   menuOpacity = settings.opacity;
   menuAutoShowDuration = settings.overlayAutoShowDuration;
   return Menu.buildFromTemplate([
     { label: "Open Bazecor", click: () => openMainWindow() },
     { label: "Toggle Layer Lens", click: () => overlayController.toggleOverlay() },
-    { label: "Toggle Resize Mode", click: () => setResizeMode(!getLensSettings().resizeMode) },
+    // A checkbox, like "Show on layer change" below: Resize Mode stays on until
+    // it is turned off again, and as a plain "Toggle …" item the menu gave no way
+    // to tell which state it was in.
+    {
+      label: "Resize Mode",
+      type: "checkbox",
+      checked: menuResizeMode,
+      click: () => setResizeMode(!getLensSettings().resizeMode),
+    },
     {
       label: "Show on layer change",
       type: "checkbox",
@@ -117,8 +127,13 @@ function buildTrayMenu(): Menu {
  * Preferences (or by the tray items themselves). */
 function rebuildTrayMenuIfChanged(): void {
   if (!tray) return;
-  const { overlayAutoShow, opacity, overlayAutoShowDuration } = getLensSettings();
-  if (overlayAutoShow === menuAutoShow && opacity === menuOpacity && overlayAutoShowDuration === menuAutoShowDuration) {
+  const { overlayAutoShow, resizeMode, opacity, overlayAutoShowDuration } = getLensSettings();
+  if (
+    overlayAutoShow === menuAutoShow &&
+    resizeMode === menuResizeMode &&
+    opacity === menuOpacity &&
+    overlayAutoShowDuration === menuAutoShowDuration
+  ) {
     return;
   }
   tray.setContextMenu(buildTrayMenu());
