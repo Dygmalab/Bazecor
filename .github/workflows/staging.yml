@@ -200,6 +200,24 @@ jobs:
             exit 1
           fi
           mv -v "$FLATPAK" "$(dirname "$FLATPAK")/Bazecor-${VERSION}-x64.flatpak"
+      - if: runner.os == 'Linux'
+        name: Check the flatpak exports its icon
+        # Install the bundle the way users do and fail if the launcher icon is not exported (#1165)
+        run: |
+          FLATPAK=$(find out/make -type f -name '*.flatpak')
+          flatpak install --user --noninteractive --bundle "$FLATPAK" 2>&1 | tee flatpak-install.log
+          if grep -q "Not exporting" flatpak-install.log; then
+            echo "Flatpak refused to export some files, see above"
+            exit 1
+          fi
+          ICON="$HOME/.local/share/flatpak/exports/share/icons/hicolor/512x512/apps/com.dygma.bazecor.png"
+          if [ ! -f "$ICON" ]; then
+            echo "The flatpak does not export its icon: $ICON is missing"
+            find "$HOME/.local/share/flatpak/exports" -print
+            exit 1
+          fi
+          echo "Icon exported: $ICON"
+          flatpak uninstall --user --noninteractive com.dygma.bazecor
       - if: runner.os == 'Windows'
         shell: bash
         name: Get executable into signing folder

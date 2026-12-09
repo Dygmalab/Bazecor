@@ -92,7 +92,11 @@ const config: ForgeConfig = {
                 productName: "Bazecor",
                 genericName: "Dygma Keyboard Configurator",
                 description: "Configurator for Dygma Raise and Defy keyboards.",
-                icon: "./build/logo.png",
+                // Given by size, the icon goes to share/icons/hicolor/512x512/apps, which Flatpak exports, so the
+                // launcher and the dock find it. A plain path only goes to share/pixmaps, which Flatpak refuses to
+                // export ("Not exporting file com.dygma.bazecor.png of unsupported type"), and the app has no icon.
+                // The maker's type only knows the plain path; the installer under it takes both.
+                icon: { "512x512": "./build/logo.png" } as unknown as string,
                 categories: ["Utility"],
                 base: "org.electronjs.Electron2.BaseApp",
                 baseVersion: "25.08",
