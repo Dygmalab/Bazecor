@@ -177,6 +177,10 @@ function FirmwareUpdatePanel(props: FirmwareUpdatePanelProps) {
   const [isValidBkpFolder, setIsValidBkpFolder] = useState(Backup.backupFolderValid());
   const [state, send] = useMachine(FirmwareSelection, { input: { allowBeta, deviceState } });
 
+  const { firmwareListFailed, isUpdated } = state.context;
+  let title = isUpdated ? i18n.firmwareUpdate.texts.versionUpdatedTitle : i18n.firmwareUpdate.texts.versionOutdatedTitle;
+  if (firmwareListFailed) title = i18n.firmwareUpdate.texts.firmwareListFailedTitle;
+
   let flashButtonText = state.context.stateblock === 4 ? "Processing..." : "";
   if (flashButtonText === "")
     flashButtonText = state.context.isUpdated ? i18n.firmwareUpdate.flashing.buttonUpdated : i18n.firmwareUpdate.flashing.button;
@@ -200,11 +204,14 @@ function FirmwareUpdatePanel(props: FirmwareUpdatePanelProps) {
           <div className="firmware-row">
             <div className="firmware-content borderLeftTopRadius">
               <div className="firmware-content--inner">
-                <Heading headingLevel={3} variant={state.context.isUpdated ? "success" : "warning"}>
-                  {state.context.isUpdated
-                    ? i18n.firmwareUpdate.texts.versionUpdatedTitle
-                    : i18n.firmwareUpdate.texts.versionOutdatedTitle}
+                <Heading headingLevel={3} variant={isUpdated ? "success" : "warning"}>
+                  {title}
                 </Heading>
+                {firmwareListFailed && (
+                  <p className="mt-2 text-sm text-gray-400 dark:text-gray-100">
+                    {i18n.firmwareUpdate.texts.firmwareListFailedText}
+                  </p>
+                )}
                 <Callout
                   className="mt-4"
                   size="sm"
@@ -274,7 +281,20 @@ function FirmwareUpdatePanel(props: FirmwareUpdatePanelProps) {
                     ) : (
                       ""
                     )}
-                    {deviceState.currentDevice.type === "serial" && isValidBkpFolder ? (
+                    {firmwareListFailed && deviceState.currentDevice.type === "serial" && isValidBkpFolder ? (
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          setLoading(true);
+                          send({ type: "retry-event" });
+                        }}
+                      >
+                        {i18n.general.retry}
+                      </Button>
+                    ) : (
+                      ""
+                    )}
+                    {!firmwareListFailed && deviceState.currentDevice.type === "serial" && isValidBkpFolder ? (
                       <div className="px-4 py-4">
                         <div className="px-4 py-4 rounded-md bg-gray-25 dark:bg-gray-600/50 flex gap-4 items-center animate-bounce-error">
                           <div className="inline-flex w-10 h-10 p-2 aspect-square items-center justify-center text-orange-900/50 bg-orange-200/50 dark:text-orange-200 dark:bg-orange-200/25 rounded-full">

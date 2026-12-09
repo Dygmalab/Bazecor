@@ -17,6 +17,9 @@ export interface ContextType {
     sides?: number;
   };
   firmwareList: ReleaseType[];
+  /* GitHub could not be asked for the releases (offline, rate limit...), so an
+   * empty list does not mean that there are none. */
+  firmwareListFailed: boolean;
   firmwares: {
     fw: any;
     fwSides: any;
@@ -46,6 +49,7 @@ export const Context: ContextType = {
     sides: 2,
   },
   firmwareList: [],
+  firmwareListFailed: false,
   firmwares: {
     fw: undefined,
     fwSides: undefined,

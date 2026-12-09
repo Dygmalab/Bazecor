@@ -24,6 +24,7 @@ export const Input = async (input: InputType): Promise<Context.ContextType> => {
     },
     error: undefined,
     firmwareList: [],
+    firmwareListFailed: false,
     firmwares: {
       fw: undefined,
       fwSides: undefined,
