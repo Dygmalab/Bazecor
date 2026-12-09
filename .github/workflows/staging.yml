@@ -104,10 +104,8 @@ jobs:
         name: Get JSign
         shell: bash
         run: |
-          JAR_URL="https://github.com/ebourg/jsign/releases/download/5.0/jsign-5.0.jar"
-          curl -L -o jsign.jar $JAR_URL
-          mkdir windows_signing
-          cp jsign.jar windows_signing/jsign.jar
+          curl -fsSL -o "$RUNNER_TEMP/jsign.jar" https://github.com/ebourg/jsign/releases/download/7.6/jsign-7.6.jar
+          mkdir -p windows_signing
       - if: runner.os == 'Windows'
         name: Setup GCloud Auth
         uses: "google-github-actions/auth@v2"
@@ -129,6 +127,23 @@ jobs:
       - name: Install node_modules
         if: steps.cache-node-modules.outputs.cache-hit != 'true'
         run: yarn install --frozen-lockfile --network-timeout 300000 # sometimes yarn takes time, therefore, we increase the timeout
+      - if: runner.os == 'Windows'
+        name: Prepare Windows code signing
+        # forge.config.ts signs every binary during the build when WINDOWS_SIGN=true, see build/windows-sign-hook.js
+        # DIGICERT_CERT_BASE64 must hold the signing certificate followed by DigiCert's intermediate CA (PEM)
+        shell: bash
+        run: |
+          echo "${{ secrets.DIGICERT_CERT_BASE64 }}" | base64 --decode > "$RUNNER_TEMP/dygma_cert.pem"
+          TOKEN=$(gcloud auth print-access-token)
+          echo "::add-mask::$TOKEN"
+          {
+            echo "WINDOWS_SIGN=true"
+            echo "WINDOWS_SIGN_JSIGN_JAR=$RUNNER_TEMP/jsign.jar"
+            echo "WINDOWS_SIGN_KEYSTORE=${{ secrets.GCP_KEYSTORE }}"
+            echo "WINDOWS_SIGN_KEY_ALIAS=${{ secrets.GCP_WINDOWS_SIGNING_KEY }}"
+            echo "WINDOWS_SIGN_CERT_FILE=$RUNNER_TEMP/dygma_cert.pem"
+            echo "WINDOWS_SIGN_TOKEN=$TOKEN"
+          } >> "$GITHUB_ENV"
       - if: runner.os == 'macOS'
         name: Setup Apple certificates
         env:
@@ -193,19 +208,10 @@ jobs:
           find out/make -type f -name '*.exe' -exec bash -c 'mv "$1" "${1// /-}"' _ {} \;
           find out/make -type f -name '*.exe' -exec cp -v {} windows_signing \;
       - if: runner.os == 'Windows'
-        name: Sign executable
-        shell: bash
-        run: |
-          cd windows_signing
-          echo "${{ secrets.DIGICERT_CERT_BASE64}}" | base64 --decode > dygma_cert.pem
-          ls -R .
-          EXE_FILE=$(find .  -type f -name '*.exe' -exec basename {} \; 2>/dev/null | head -n 1)
-          echo "Found .exe file:"
-          echo $EXE_FILE
-          java -jar jsign.jar --storetype GOOGLECLOUD --storepass "$(gcloud auth print-access-token)" \
-            --keystore "${{ secrets.GCP_KEYSTORE }}" --alias "${{ secrets.GCP_WINDOWS_SIGNING_KEY }}" \
-            --certfile "dygma_cert.pem" --tsmode RFC3161 --tsaurl http://timestamp.digicert.com $EXE_FILE
-          cd ..
+        name: Verify Windows signatures
+        # fails the build if any shipped .exe/.dll/.node or the installer is not validly signed and timestamped
+        shell: pwsh
+        run: ./build/verify-windows-signatures.ps1
       - name: Upload build
         uses: actions/upload-artifact@v4
         with:

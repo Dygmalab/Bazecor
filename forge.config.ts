@@ -40,6 +40,17 @@ if (process.env["NODE_ENV"] !== "development") {
   };
 }
 
+// Windows code signing. Every .exe, .dll and .node in the packaged app is signed, and so are Squirrel's
+// Update.exe and Setup.exe: Smart App Control blocks unsigned native modules (drivelist.node) at runtime,
+// so signing only the installer is not enough. The hook signs with jsign and the Cloud KMS key, see
+// build/windows-sign-hook.js. CI turns it on with WINDOWS_SIGN=true; local and fork builds stay unsigned.
+const windowsSign =
+  process.env.WINDOWS_SIGN === "true" ? { hookModulePath: path.resolve(__dirname, "build/windows-sign-hook.js") } : undefined;
+
+if (windowsSign) {
+  packagerConfig.windowsSign = windowsSign;
+}
+
 // The flatpak needs flatpak-builder and eu-strip on the build machine, which most people building Bazecor
 // themselves don't have, so it is only made when asked for: CI sets this, and so does `yarn make-flatpak`
 const buildFlatpak = process.env.BAZECOR_FLATPAK === "true";
@@ -51,6 +62,7 @@ const config: ForgeConfig = {
     new MakerSquirrel({
       name: "bazecor",
       setupIcon: "./build/logo.ico",
+      ...(windowsSign ? { windowsSign } : {}),
     }),
     new MakerZIP({}, ["darwin"]),
     {
