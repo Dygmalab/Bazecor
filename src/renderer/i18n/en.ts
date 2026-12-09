@@ -108,6 +108,7 @@ const English = {
       title: "What's new?",
       close: "Close",
       accept: "Do not show again",
+      failed: "Couldn't load the release notes from GitHub. Please, try again later.",
     },
   },
   editor: {
@@ -856,6 +857,9 @@ const English = {
       letsStart: "Let's start",
       versionUpdatedTitle: "Your firmware is up to date 🤙",
       versionOutdatedTitle: "New update is available",
+      firmwareListFailedTitle: "Couldn't get the firmware list",
+      firmwareListFailedText:
+        "GitHub didn't answer, or it got too many requests from your network. Retry in a while, or install a custom firmware from your computer.",
       calloutIntroText: "Updating your device firmware is how we implement new cool features and bug fixes.",
       calloutIntroText2:
         "Make sure your keyboard is connected directly to your computer using the original short Dygma cables; no hubs or KVMs, please 😊",
