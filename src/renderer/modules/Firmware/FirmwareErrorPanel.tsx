@@ -15,20 +15,22 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-import React, { useState, useEffect } from "react";
+import React from "react";
 import Styled from "styled-components";
 import log from "electron-log/renderer";
-import { useMachine } from "@xstate/react";
 import { i18n } from "@Renderer/i18n";
 
-// State machine
-import { IconNoWifi, IconWarning } from "@Renderer/components/atoms/icons";
-import Heading from "@Renderer/components/atoms/Heading";
-import LogoLoader from "@Renderer/components/atoms/loader/LogoLoader";
-import { Button } from "@Renderer/components/atoms/Button";
-import FWSelection from "../../controller/FirmwareSelection/machine";
-
 // Visual components
+import { IconNoWifi, IconStopWatch, IconWarning } from "@Renderer/components/atoms/icons";
+import Heading from "@Renderer/components/atoms/Heading";
+import { Button } from "@Renderer/components/atoms/Button";
+import {
+  extractRateLimitReset,
+  formatRateLimitResetTime,
+  getErrorMessage,
+  isGitHubRateLimitError,
+  isNetworkError,
+} from "@Renderer/utils/githubError";
 
 // Visual modules
 import FirmwareNeuronStatus from "./FirmwareNeuronStatus";
@@ -182,7 +184,13 @@ width: 100%;
     }
     .errorListContent {
         // max-width: 200px;
-        color: ${({ theme }) => theme.styles.firmwareErrorPanel.textColor}
+        color: ${({ theme }) => theme.styles.firmwareErrorPanel.textColor};
+        p + p {
+            margin-top: 8px;
+        }
+    }
+    .errorResetTime {
+        font-weight: 600;
     }
 }
 .iconWarning {
@@ -191,124 +199,124 @@ width: 100%;
 `;
 
 interface FirmwareErrorPanelType {
-  nextBlock: (context: any) => void;
   retryBlock: (context: any) => void;
+  error?: unknown;
+  device?: {
+    info?: {
+      product?: string;
+      keyboardType?: string;
+    };
+  };
 }
 
 function FirmwareErrorPanel(props: FirmwareErrorPanelType) {
-  const { nextBlock, retryBlock } = props;
-  const [state, send] = useMachine(FWSelection);
-  const [handleError, setHandleError] = useState(false);
+  const { retryBlock, error, device } = props;
 
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    if (state.context.device.version && state.context.firmwareList && state.context.firmwareList.length > 0) {
-      setLoading(false);
-    }
-    if (state.value === "success") {
-      setHandleError(false);
-      setLoading(false);
-      nextBlock(state.context);
-    }
-    if (state.value === "failure") {
-      log.info("Matches failure");
-      setHandleError(true);
-      setLoading(false);
-    }
-  }, [nextBlock, state, state.context]);
+  const rateLimited = isGitHubRateLimitError(error);
+  const networkFailed = !rateLimited && isNetworkError(error);
+  const errorMessage = getErrorMessage(error);
+  const resetTime = rateLimited ? formatRateLimitResetTime(extractRateLimitReset(error)) : undefined;
 
-  log.info("Checking incomming error to FW-E-P", state.context.error);
-  return (
-    <Style>
-      {!handleError || loading ? (
-        <LogoLoader firmwareLoader />
-      ) : (
-        <div className="firmware-wrapper">
-          <div className="firmware-row">
-            <div className="firmware-content borderLeftTopRadius">
-              <div className="firmware-content--inner">
-                {(state.context?.error?.error as Error)?.message.includes("Failed to fetch") ? (
-                  <>
-                    <Heading headingLevel={3} renderAs="h3" variant="warning">
-                      {i18n.firmwareUpdate.texts.errorTitle}
-                    </Heading>
-                    <div className="errorListWrapper">
-                      <div className="errorListItem">
-                        <div className="errorListImage iconWarning">
-                          <IconNoWifi />
-                        </div>
-                        <div className="errorListContent">{i18n.firmwareUpdate.texts.noInternetConnection}</div>
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <Heading headingLevel={3} renderAs="h3" variant="warning">
-                      Something went wrong
-                    </Heading>
-                    <div className="errorListWrapper">
-                      <div className="errorListItem">
-                        <div className="errorListImage iconWarning">
-                          <IconNoWifi />
-                        </div>
-                        <div className="errorListContent">
-                          {state.context?.error
-                            ? (state.context?.error?.error as Error)?.message
-                            : "Contact our customer for more details"}
-                        </div>
-                      </div>
-                    </div>
-                  </>
-                )}
+  log.info("Checking incoming error to FW-E-P", errorMessage ?? error);
+
+  const renderErrorContent = () => {
+    if (rateLimited) {
+      return (
+        <>
+          <Heading headingLevel={3} renderAs="h3" variant="warning">
+            {i18n.firmwareUpdate.texts.rateLimitTitle}
+          </Heading>
+          <div className="errorListWrapper">
+            <div className="errorListItem">
+              <div className="errorListImage iconWarning">
+                <IconStopWatch />
               </div>
-            </div>
-            <div className="firmware-sidebar borderRightTopRadius">
-              <FirmwareNeuronStatus
-                isUpdated={false}
-                icon={<IconWarning />}
-                status="warning"
-                deviceProduct={state.context.device.info?.product ? state.context.device.info.product : "Raise"}
-                keyboardType={state.context.device.info?.keyboardType ? state.context.device.info.keyboardType : "Wired"}
-              />
+              <div className="errorListContent">
+                <p>{i18n.firmwareUpdate.texts.rateLimitDescription}</p>
+                {resetTime && (
+                  <p className="errorResetTime">
+                    {i18n.firmwareUpdate.texts.rateLimitResetPrefix} {resetTime}.
+                  </p>
+                )}
+                <p>{i18n.firmwareUpdate.texts.rateLimitSuggestion}</p>
+              </div>
             </div>
           </div>
-          <div className="firmware-row">
-            <div className="firmware-content borderLeftBottomRadius">
-              <div className="wrapperActions">
-                {!handleError ? (
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      // TODO: refactor this
-                      send({ type: "retry-event" });
-                    }}
-                    size="sm"
-                  >
-                    {i18n.firmwareUpdate.texts.cancelButton}
-                  </Button>
-                ) : (
-                  ""
-                )}
+        </>
+      );
+    }
+
+    if (networkFailed) {
+      return (
+        <>
+          <Heading headingLevel={3} renderAs="h3" variant="warning">
+            {i18n.firmwareUpdate.texts.errorTitle}
+          </Heading>
+          <div className="errorListWrapper">
+            <div className="errorListItem">
+              <div className="errorListImage iconWarning">
+                <IconNoWifi />
               </div>
+              <div className="errorListContent">{i18n.firmwareUpdate.texts.noInternetConnection}</div>
             </div>
-            <div className="firmware-sidebar borderRightBottomRadius">
-              <div className="buttonActions">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    send({ type: "retry-event" });
-                    retryBlock(state.context);
-                  }}
-                >
-                  {i18n.general.retry}
-                </Button>
-              </div>
+          </div>
+        </>
+      );
+    }
+
+    return (
+      <>
+        <Heading headingLevel={3} renderAs="h3" variant="warning">
+          {i18n.firmwareUpdate.texts.genericErrorTitle}
+        </Heading>
+        <div className="errorListWrapper">
+          <div className="errorListItem">
+            <div className="errorListImage iconWarning">
+              <IconWarning />
+            </div>
+            <div className="errorListContent">{errorMessage || i18n.firmwareUpdate.texts.genericErrorFallback}</div>
+          </div>
+        </div>
+      </>
+    );
+  };
+
+  return (
+    <Style>
+      <div className="firmware-wrapper">
+        <div className="firmware-row">
+          <div className="firmware-content borderLeftTopRadius">
+            <div className="firmware-content--inner">{renderErrorContent()}</div>
+          </div>
+          <div className="firmware-sidebar borderRightTopRadius">
+            <FirmwareNeuronStatus
+              isUpdated={false}
+              icon={<IconWarning />}
+              status="warning"
+              deviceProduct={device?.info?.product ? device.info.product : "Raise"}
+              keyboardType={device?.info?.keyboardType ? device.info.keyboardType : "Wired"}
+            />
+          </div>
+        </div>
+        <div className="firmware-row">
+          <div className="firmware-content borderLeftBottomRadius">
+            <div className="wrapperActions" />
+          </div>
+          <div className="firmware-sidebar borderRightBottomRadius">
+            <div className="buttonActions">
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  retryBlock({ Block: -1 });
+                }}
+              >
+                {i18n.general.retry}
+              </Button>
             </div>
           </div>
         </div>
-      )}
-      <div style={{ display: "none" }}>{JSON.stringify(state.context)}</div>
+      </div>
     </Style>
   );
 }

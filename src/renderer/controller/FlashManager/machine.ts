@@ -64,7 +64,13 @@ const FlashManager = setup({
           })),
         },
         "retry-event": { target: "FWSelectionCard", actions: assign({ Block: () => 0 }) },
-        "error-event": { target: "error", actions: assign({ error: ({ event }) => event.error }) },
+        "error-event": {
+          target: "error",
+          actions: assign(({ event }) => ({
+            error: event.error,
+            device: event.device,
+          })),
+        },
       },
     },
     DeviceChecksCard: {
@@ -130,11 +136,11 @@ const FlashManager = setup({
         },
         onDone: {
           target: "FWSelectionCard",
-          actions: [assign({ Block: () => 0 })],
+          actions: [assign({ Block: () => 0, error: () => undefined as unknown })],
         },
         onError: {
           target: "error",
-          actions: [assign({ error: (context, event) => event })],
+          actions: [assign({ error: ({ event }) => event })],
         },
       },
     },

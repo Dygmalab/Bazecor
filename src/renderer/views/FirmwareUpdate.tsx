@@ -68,7 +68,7 @@ function FirmwareUpdate(props: FirmwareUpdateProps) {
   };
 
   const errorBlock = (context: any) => {
-    send({ type: "error-event", error: context.error });
+    send({ type: "error-event", error: context?.error, device: context?.device });
   };
 
   return (
@@ -76,7 +76,11 @@ function FirmwareUpdate(props: FirmwareUpdateProps) {
       <div className="px-3 firmware-update center-content">
         <PageHeader text="Firmware Update" />
         <div className="panel-wrapper">
-          {state.context.Block === -1 ? <FirmwareErrorPanel nextBlock={nextBlock} retryBlock={retryBlock} /> : ""}
+          {state.context.Block === -1 ? (
+            <FirmwareErrorPanel retryBlock={retryBlock} error={state.context.error} device={state.context.device} />
+          ) : (
+            ""
+          )}
           {state.context.Block === 0 ? (
             <LogoLoader firmwareLoader />
           ) : (

@@ -7,6 +7,7 @@ import fs from "fs";
 
 import { ReleaseType } from "@Renderer/types/releases";
 import { isFirmwareInDropdown } from "@Renderer/utils/versionRules";
+import { toGitHubRateLimitError } from "@Renderer/utils/githubError";
 import * as Context from "./context";
 
 export const FocusAPIRead = async (context: Context.ContextType): Promise<Context.ContextType> => {
@@ -75,7 +76,11 @@ const loadAvailableFirmwareVersions = async (allowBeta: boolean) => {
   } catch (error) {
     log.warn("error when querying GitHub with Octokit");
     log.error(error);
-    throw new Error(error);
+    const rateLimitError = toGitHubRateLimitError(error);
+    if (rateLimitError) {
+      throw rateLimitError;
+    }
+    throw error instanceof Error ? error : new Error(String(error));
   }
   // log.info(defyReleases);
   return Releases;
@@ -115,7 +120,11 @@ export const GitHubRead = async (context: Context.ContextType): Promise<Context.
     }
   } catch (error) {
     log.warn("error when filtering data from GitHub", error);
-    throw new Error(error);
+    const rateLimitError = toGitHubRateLimitError(error);
+    if (rateLimitError) {
+      throw rateLimitError;
+    }
+    throw error instanceof Error ? error : new Error(String(error));
   }
   log.info("GitHub data acquired!", finalReleases);
   data.firmwareList = finalReleases;
