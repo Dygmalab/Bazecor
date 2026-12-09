@@ -715,7 +715,7 @@ const English = {
       overlapThresholdTip3:
         "Low values will mean that you'll trigger the hold function whenever pressing another key without releasing the previous one.",
       overlapThresholdTipDefault: "Default value: 80",
-      overlapThresholdsub: " - Percentage from 0 to 100",
+      overlapThresholdsub: " - Percentage from 1 to 100",
       holdTimeoutTip1: "This setting determines the amount of time it takes for the “hold” function to activate.",
       holdTimeoutTip2: "With a high value, it’ll take more time to activate the hold function.",
       holdTimeoutTip3: "With a low value, you might trigger the hold function if you linger on the key too much while typing.",

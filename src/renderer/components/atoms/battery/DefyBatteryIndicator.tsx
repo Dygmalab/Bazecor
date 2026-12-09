@@ -18,6 +18,7 @@ import React, { useState, useEffect } from "react";
 
 import DefyBatteryIndicatorLeft from "@Renderer/components/atoms/battery/DefyBatteryIndicatorLeft";
 import DefyBatteryIndicatorRight from "@Renderer/components/atoms/battery/DefyBatteryIndicatorRight";
+import Raise2BatteryIndicatorSide from "@Renderer/components/atoms/battery/Raise2BatteryIndicatorSide";
 
 import { i18n } from "@Renderer/i18n";
 
@@ -25,8 +26,10 @@ interface DefyBatteryIndicatorProps {
   side: "left" | "right";
   batteryLevel: number;
   batteryStatus: number;
+  /** Draws the halves of a Raise 2 instead of a Defy's. */
+  isRaise2?: boolean;
 }
-const DefyBatteryIndicator = ({ side, batteryLevel, batteryStatus }: DefyBatteryIndicatorProps) => {
+const DefyBatteryIndicator = ({ side, batteryLevel, batteryStatus, isRaise2 = false }: DefyBatteryIndicatorProps) => {
   const [batteryHeight, setBatteryHeight] = useState(0);
 
   useEffect(() => {
@@ -59,8 +62,17 @@ const DefyBatteryIndicator = ({ side, batteryLevel, batteryStatus }: DefyBattery
     <div>
       <div className="batterySideWrapper">
         <div className="batterySide relative">
-          {side === "left" ? <DefyBatteryIndicatorLeft batteryStatus={batteryStatus} batteryHeight={batteryHeight} /> : ""}
-          {side === "right" ? <DefyBatteryIndicatorRight batteryStatus={batteryStatus} batteryHeight={batteryHeight} /> : ""}
+          {isRaise2 ? <Raise2BatteryIndicatorSide side={side} batteryStatus={batteryStatus} batteryHeight={batteryHeight} /> : ""}
+          {!isRaise2 && side === "left" ? (
+            <DefyBatteryIndicatorLeft batteryStatus={batteryStatus} batteryHeight={batteryHeight} />
+          ) : (
+            ""
+          )}
+          {!isRaise2 && side === "right" ? (
+            <DefyBatteryIndicatorRight batteryStatus={batteryStatus} batteryHeight={batteryHeight} />
+          ) : (
+            ""
+          )}
           {batteryStatus === 0 ? (
             <div className="batterySide--percentage absolute top-1/2 left-1/2 w-full font-bold tracking-tight text-center text-xl transform-style-3d translate-x-[-50%] translate-y-[-50%] text-[#ffffff] dark:text-gray-25">
               {batteryLevel}%
