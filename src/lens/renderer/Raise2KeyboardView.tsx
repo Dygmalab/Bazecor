@@ -1,11 +1,14 @@
 import React from "react";
 import type { DecodedKey, KeyboardModel } from "../shared/types";
-import { RAISE2_ANSI_KEYS, RAISE2_ANSI_SVG_W, RAISE2_ANSI_VIEW_Y, RAISE2_ANSI_VIEW_H } from "./geometry-raise2-ansi";
-import { RAISE2_ISO_KEYS, RAISE2_ISO_SVG_W, RAISE2_ISO_VIEW_Y, RAISE2_ISO_VIEW_H } from "./geometry-raise2-iso";
+import { LENS_VIEW_BOX } from "../shared/constants";
+import { RAISE2_ANSI_KEYS } from "./geometry-raise2-ansi";
+import { RAISE2_ISO_KEYS } from "./geometry-raise2-iso";
 import { RAISE2_THUMB_PATHS } from "./raise2-thumb-paths";
 import { RAISE2_ISO_ENTER_PATH } from "./raise2-iso-enter-path";
 import { decodeKey, superkeyIndex, layoutOverrides, symbolOverrides } from "./keycodes";
 import { keyLabel, fg, comboBadge, comboBadgeNearLabel, comboNumbersForLayer } from "./key-label";
+
+const VIEW = LENS_VIEW_BOX.Raise2;
 
 interface Props {
   model: KeyboardModel;
@@ -30,9 +33,6 @@ export const Raise2KeyboardView: React.FC<Props> = ({ model, activeLayer, layout
   // keyboardType wasn't captured (e.g. backups saved before this field existed).
   const isIso = model.keyboardType?.toLowerCase() === "iso";
   const keys = isIso ? RAISE2_ISO_KEYS : RAISE2_ANSI_KEYS;
-  const svgW = isIso ? RAISE2_ISO_SVG_W : RAISE2_ANSI_SVG_W;
-  const viewY = isIso ? RAISE2_ISO_VIEW_Y : RAISE2_ANSI_VIEW_Y;
-  const viewH = isIso ? RAISE2_ISO_VIEW_H : RAISE2_ANSI_VIEW_H;
   const thumbPaths = isIso ? { ...RAISE2_THUMB_PATHS, ...RAISE2_ISO_ENTER_PATH } : RAISE2_THUMB_PATHS;
 
   const overrides = layoutOverrides(layout);
@@ -115,7 +115,11 @@ export const Raise2KeyboardView: React.FC<Props> = ({ model, activeLayer, layout
 
   return (
     <div className="keyboard-view">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 ${viewY} ${svgW} ${viewH}`} style={{ width: "100%", display: "block" }}>
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.width} ${VIEW.height}`}
+        style={{ width: "100%", display: "block" }}
+      >
         <defs>
           <linearGradient id="lens-key-sheen" x1="0" y1="0" x2="1" y2="0">
             <stop offset="25%" stopColor="#fff" stopOpacity="1" />
@@ -124,8 +128,8 @@ export const Raise2KeyboardView: React.FC<Props> = ({ model, activeLayer, layout
         </defs>
         <g id="raise2-keyshapes">{keys.map(renderKey)}</g>
         <text
-          x={svgW / 2}
-          y={viewY + viewH - 12}
+          x={VIEW.x + VIEW.width / 2}
+          y={VIEW.y + VIEW.height - 12}
           textAnchor="middle"
           fontSize={13}
           fill="rgba(255,255,255,0.35)"

@@ -6,7 +6,15 @@ import log from "electron-log/main";
 import Window from "../managers/Window";
 import createWindow from "../createWindow";
 import { markAppQuitting } from "../managers/AppLifecycle";
-import { getLensSettings, getRunInBackground, onLensSettingsChanged, setRunInBackground } from "../../lens/main/lens-settings";
+import { quoteDesktopExecArg } from "../utils/desktopEntry";
+import {
+  getLensSettings,
+  getRunInBackground,
+  getTrayIcon,
+  onLensSettingsChanged,
+  setRunInBackground,
+  setTrayIcon,
+} from "../../lens/main/lens-settings";
 import {
   overlayController,
   setOverlayAutoShow,
@@ -34,6 +42,7 @@ export function openMainWindow(): void {
 // Checkmark state the currently installed menu was built with, so refreshTrayMenu()
 // can skip the rebuild when nothing it shows has changed.
 let menuAutoShow: boolean | null = null;
+let menuResizeMode: boolean | null = null;
 let menuOpacity: number | null = null;
 let menuAutoShowDuration: number | null = null;
 
@@ -87,12 +96,21 @@ function buildOpacityMenu(opacity: number): Electron.MenuItemConstructorOptions 
 function buildTrayMenu(): Menu {
   const settings = getLensSettings();
   menuAutoShow = settings.overlayAutoShow;
+  menuResizeMode = settings.resizeMode;
   menuOpacity = settings.opacity;
   menuAutoShowDuration = settings.overlayAutoShowDuration;
   return Menu.buildFromTemplate([
     { label: "Open Bazecor", click: () => openMainWindow() },
     { label: "Toggle Layer Lens", click: () => overlayController.toggleOverlay() },
-    { label: "Toggle Resize Mode", click: () => setResizeMode(!getLensSettings().resizeMode) },
+    // A checkbox, like "Show on layer change" below: Resize Mode stays on until
+    // it is turned off again, and as a plain "Toggle …" item the menu gave no way
+    // to tell which state it was in.
+    {
+      label: "Resize Mode",
+      type: "checkbox",
+      checked: menuResizeMode,
+      click: () => setResizeMode(!getLensSettings().resizeMode),
+    },
     {
       label: "Show on layer change",
       type: "checkbox",
@@ -116,8 +134,13 @@ function buildTrayMenu(): Menu {
  * Preferences (or by the tray items themselves). */
 function rebuildTrayMenuIfChanged(): void {
   if (!tray) return;
-  const { overlayAutoShow, opacity, overlayAutoShowDuration } = getLensSettings();
-  if (overlayAutoShow === menuAutoShow && opacity === menuOpacity && overlayAutoShowDuration === menuAutoShowDuration) {
+  const { overlayAutoShow, resizeMode, opacity, overlayAutoShowDuration } = getLensSettings();
+  if (
+    overlayAutoShow === menuAutoShow &&
+    resizeMode === menuResizeMode &&
+    opacity === menuOpacity &&
+    overlayAutoShowDuration === menuAutoShowDuration
+  ) {
     return;
   }
   tray.setContextMenu(buildTrayMenu());
@@ -166,10 +189,17 @@ function applyLoginItem(enabled: boolean): void {
   if (process.platform === "linux") {
     try {
       if (enabled) {
+        // The Linux build ships as an AppImage, which runs from a temporary
+        // mount: process.execPath there is /tmp/.mount_XXXXXX/..., a path that
+        // differs every run and is gone once the app exits. Writing that into
+        // the autostart entry produces one that silently never starts anything.
+        // $APPIMAGE is the real file on disk, set by the AppImage runtime.
+        // Quoted, because wherever the user keeps it may well have a space in it.
+        const exe = quoteDesktopExecArg(process.env.APPIMAGE || process.execPath);
         fs.mkdirSync(path.dirname(LINUX_AUTOSTART_FILE), { recursive: true });
         fs.writeFileSync(
           LINUX_AUTOSTART_FILE,
-          `[Desktop Entry]\nType=Application\nName=Bazecor\nExec=${process.execPath} --hidden\nX-GNOME-Autostart-enabled=true\n`,
+          `[Desktop Entry]\nType=Application\nName=Bazecor\nExec=${exe} --hidden\nX-GNOME-Autostart-enabled=true\n`,
         );
       } else {
         fs.rmSync(LINUX_AUTOSTART_FILE, { force: true });
@@ -193,12 +223,28 @@ function applyLoginItem(enabled: boolean): void {
   }
 }
 
+/** The tray icon belongs to background mode, and can be turned off on its own. */
+function syncTray(): void {
+  if (getRunInBackground() && getTrayIcon()) createTray();
+  else destroyTray();
+}
+
 /** Persists the run-in-background setting and applies its side effects (tray + login item). */
 export function applyRunInBackground(v: boolean): void {
   setRunInBackground(v);
-  if (v) createTray();
-  else destroyTray();
+  syncTray();
   applyLoginItem(v);
+}
+
+/**
+ * Persists whether background mode shows a tray icon, and adds or removes the
+ * icon to match. For a desktop that already has everything the tray menu
+ * offers somewhere else (see lens-cli.ts), where the icon is only in the way.
+ * Bazecor keeps running without it; launching Bazecor again opens its window.
+ */
+export function applyTrayIcon(v: boolean): void {
+  setTrayIcon(v);
+  syncTray();
 }
 
 const configureTray = () => {
@@ -212,10 +258,8 @@ const configureTray = () => {
     if (event.defaultPrevented) return;
     markAppQuitting();
   });
-  if (getRunInBackground()) {
-    createTray();
-    applyLoginItem(true);
-  }
+  syncTray();
+  if (getRunInBackground()) applyLoginItem(true);
 };
 
 export default configureTray;

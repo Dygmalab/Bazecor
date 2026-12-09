@@ -178,6 +178,20 @@ export function setRunInBackground(v: boolean): void {
   Store.getStore().set("settings", { ...settings, runInBackground: v });
 }
 
+/**
+ * Whether background mode puts an icon in the tray. On unless it was turned
+ * off: the icon is the only way back to Bazecor that Bazecor itself provides
+ * once its window is closed.
+ */
+export function getTrayIcon(): boolean {
+  return Store.getStore().get("settings").trayIcon !== false;
+}
+
+export function setTrayIcon(v: boolean): void {
+  const settings = Store.getStore().get("settings");
+  Store.getStore().set("settings", { ...settings, trayIcon: v });
+}
+
 /** True until the user (or the first lens enable) has ever set runInBackground. */
 export function isRunInBackgroundUnset(): boolean {
   return Store.getStore().get("settings").runInBackground === undefined;

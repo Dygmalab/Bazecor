@@ -18,6 +18,7 @@ const schema: Schema<StorageType> = {
       verbose: { type: "boolean" },
       version: { type: "string" },
       runInBackground: { type: "boolean" },
+      trayIcon: { type: "boolean" },
     },
     default: {
       backupFolder: "",

@@ -136,7 +136,5 @@ function buildKeys(): DefyKey[] {
 
 export const DEFY_KEYS: DefyKey[] = buildKeys();
 
-// SVG coordinate space / crop for the overlay (keys span y≈71..550, x≈105..1164).
-export const DEFY_SVG_W = 1270;
-export const DEFY_VIEW_Y = 50;
-export const DEFY_VIEW_H = 515;
+// The keys span y≈71..550, x≈105..1164 on a 1270-wide canvas. The part of it
+// the overlay shows is LENS_VIEW_BOX.Defy in ../shared/constants.

@@ -63,6 +63,43 @@ export function getProductSpec(product: string): LensProductSpec | undefined {
   return LENS_PRODUCTS.find(p => p.product.toLowerCase() === product.toLowerCase());
 }
 
+/** A crop of a product's drawing canvas, in that canvas's SVG units. */
+export interface LensViewBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * The part of each product's canvas the overlay shows (the key positions are
+ * in src/lens/renderer/geometry-*.ts). The renderer draws it as the SVG viewBox
+ * and the main process locks the overlay window to its shape, so both read it
+ * from here and cannot drift apart.
+ *
+ * Each box leaves the same margin beside the keys as above them. The canvases
+ * themselves (1270 wide for Sonsei and Defy, 1222 for Raise 2) leave four to
+ * six times as much on each side, which showed as a band of empty window to
+ * the left and right of the keyboard.
+ */
+export const LENS_VIEW_BOX: Record<LensProduct, LensViewBox> = {
+  // Each half is rotated 10°, which puts the keys at x≈163..1106 with their
+  // topmost corners at y≈77. The bottom is 10 below the innermost thumb keys,
+  // whose arcs reach y≈503.
+  Sonsei: { x: 136, y: 50, width: 997, height: 462 },
+  // Keys span x 105..1164 and y≈71..550.
+  Defy: { x: 84, y: 50, width: 1101, height: 515 },
+  // Keys span x 84..1138 and y≈35..427. ANSI and ISO share the canvas.
+  Raise2: { x: 64, y: 15, width: 1094, height: 430 },
+};
+
+/** The view box for `product`. Anything unknown gets the Sonsei's, the same
+ * fallback the renderer uses for its drawing. */
+export function lensViewBoxFor(product: string | null | undefined): LensViewBox {
+  const spec = product ? getProductSpec(product) : undefined;
+  return LENS_VIEW_BOX[spec ? spec.product : "Sonsei"];
+}
+
 /** Match an enumerated HID device (VID/PID) to a supported product, or null. */
 export function productForUsbIds(vendorId: number, productId: number): LensProduct | null {
   const spec = LENS_PRODUCTS.find(p => p.vendorId === vendorId && p.productIds.includes(productId));
