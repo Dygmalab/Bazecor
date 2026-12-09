@@ -228,7 +228,8 @@ const Preferences = (props: PreferencesProps) => {
 
       await state.currentDevice.command("qukeys.overlapThreshold").then((overlapThreshold: string) => {
         const overlapThresholdParsed = overlapThreshold ? parseInt(overlapThreshold, 10) : 80;
-        newKbData.qukeysOverlapThreshold = overlapThresholdParsed;
+        // 1 is the lowest the setting goes: a keyboard still set to 0 shows 1 and is saved as 1
+        newKbData.qukeysOverlapThreshold = Math.max(1, overlapThresholdParsed);
       });
 
       await state.currentDevice.command("qukeys.minimumHoldTime").then(async (minimumHoldTime: string) => {

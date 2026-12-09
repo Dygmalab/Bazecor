@@ -464,7 +464,7 @@ function KeyboardSettings(props: KeyboardSettingsProps) {
                       <span className="tagsfix">Faster</span>
                     </div>
                     <div className="w-full flex items-center p-0">
-                      <Slider min={0} max={100} value={[qukeysOverlapThreshold]} onValueChange={setOverlapThreshold} />
+                      <Slider min={1} max={100} value={[qukeysOverlapThreshold]} onValueChange={setOverlapThreshold} />
                     </div>
                     <div className="flex max-w-12 p-0 text-center items-center">
                       <span className="tagsfix">Safer</span>
