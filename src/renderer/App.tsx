@@ -41,6 +41,8 @@ import Welcome from "@Renderer/views/Welcome";
 import ToastMessage from "@Renderer/components/atoms/ToastMessage";
 import { IconBluetooth, IconConnected, IconPlug } from "@Renderer/components/atoms/icons";
 import BazecorDevtools from "@Renderer/views/BazecorDevtools";
+import Troll from "@Renderer/views/Troll";
+import TrollAutoLayerBridge from "@Renderer/modules/Troll/TrollAutoLayerBridge";
 import { showDevtools } from "@Renderer/devMode";
 
 import Store from "@Renderer/utils/Store";
@@ -221,7 +223,8 @@ function App() {
     navigate("/device-manager");
   }, [navigate, state.currentDevice]);
 
-  const onKeyboardConnect = async (currentDevice: Device): Promise<void> => {
+  /** stay: keep the current page (the Troll page connects the keyboard without opening the editor). */
+  const onKeyboardConnect = async (currentDevice: Device, options: { stay?: boolean } = {}): Promise<void> => {
     log.verbose("Connecting to", currentDevice.type, currentDevice.device);
 
     if (currentDevice.device.bootloader) {
@@ -237,6 +240,7 @@ function App() {
     setConnected(true);
     device.current = currentDevice;
     setPages({ keymap: true });
+    if (options.stay) return;
     setLoading(true);
     // navigate(pages.keymap ? "/editor" : "/welcome");
     navigate("/editor");
@@ -454,6 +458,7 @@ function App() {
   return (
     <ThemeProvider theme={darkMode ? Dark : Light}>
       <GlobalStyles />
+      {(process.platform === "win32" || process.platform === "darwin") && <TrollAutoLayerBridge />}
       <Header
         connected={connected}
         pages={pages}
@@ -567,6 +572,7 @@ function App() {
             }
           />
           {showDevtools && <Route path="/bazecordevtools" element={<BazecorDevtools />} />}
+          <Route path="/troll" element={<Troll onConnect={d => onKeyboardConnect(d, { stay: true })} />} />
           <Route
             path="/preferences"
             element={

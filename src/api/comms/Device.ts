@@ -3,16 +3,19 @@ import { DeviceClass, DeviceType } from "@Renderer/types/devices";
 import log from "electron-log/renderer";
 import { DygmaDeviceType } from "@Renderer/types/dygmaDefs";
 import { VirtualType } from "@Renderer/types/virtual";
+import { DelimiterParser } from "@serialport/parser-delimiter";
 import HID from "../hid/hid";
 import DeviceMap from "./deviceMap";
 import { ExtHIDInterface } from "./types";
 import { ExtendedPort } from "./serial/SerialAPI";
 import Hardware from "../hardware";
 import { addMissingVirtualCommands } from "../hardware-virtual";
-import { DelimiterParser } from "@serialport/parser-delimiter";
 
 // The battery is polled every few seconds, so its traffic would flood the logs
-const isSilentCommand = (cmd?: string) => cmd?.startsWith("wireless.battery") ?? false;
+// The Troll's auto-layer sends layer.activate/deactivate every time the sleeve
+// starts or stops moving; logging each one would bury everything else.
+const isSilentCommand = (cmd?: string) =>
+  (cmd?.startsWith("wireless.battery") || cmd === "layer.activate" || cmd === "layer.deactivate") ?? false;
 
 export type State = {
   selected: number;

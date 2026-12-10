@@ -27,6 +27,7 @@ import SemVer from "semver";
 import { isFirmwareInDropdown } from "@Renderer/utils/versionRules";
 
 import DygmaLogo from "@Assets/logo.svg";
+import TrollIcon from "@Assets/troll.gif";
 import { showDevtools } from "@Renderer/devMode";
 import { useDevice } from "@Renderer/DeviceContext";
 
@@ -317,6 +318,21 @@ function NavigationMenu(props: NavigationMenuProps) {
             </Link>
           </div>
           <div className="bottomMenu w-full flex flex-col mt-auto">
+            {/* Tracking Roll prototype (Windows and macOS). */}
+            {(process.platform === "win32" || process.platform === "darwin") && (
+              <Link
+                to="/troll"
+                onClick={linkHandler}
+                className={`list-link flex hover:no-underline ${fwUpdate || loading ? "disabled pointer-events-none" : ""}`}
+              >
+                <NavigationButton
+                  selected={currentPage === "/troll"}
+                  buttonText="Troll"
+                  icoSVG={<img src={TrollIcon} alt="" width={42} height={42} className="object-contain" />}
+                  disabled={fwUpdate || loading}
+                />
+              </Link>
+            )}
             {showDevtools && (
               <Link
                 to="/bazecordevtools"

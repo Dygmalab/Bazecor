@@ -215,6 +215,8 @@ const config: ForgeConfig = {
         usb: "^2.9.0",
         "uiohook-napi": "^1.5.4",
         "node-hid": "^3.1.1",
+        // FFI used by the Tracking Roll (Troll) prototype to reach Interception and user32.
+        koffi: "^2.16.4",
       };
 
       if (platform === "darwin") {
