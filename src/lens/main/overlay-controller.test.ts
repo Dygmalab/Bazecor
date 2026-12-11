@@ -11,6 +11,13 @@ const fake = vi.hoisted(() => ({
   visible: false,
   rememberedShown: false,
   autoShow: true,
+  // The products there is a backup to draw. With more than one, which of them
+  // to draw is not known until a keyboard has been found.
+  keyboards: ["Defy"],
+  // Holds the overlay window's "ready" back, as a page that is still loading
+  // does; finishLoading() then lets it through.
+  slowWindow: false,
+  finishLoading: null as (() => void) | null,
 }));
 
 const AUTO_SHOW_DURATION_MS = 3000;
@@ -54,7 +61,7 @@ vi.mock("./macos-permissions", () => ({
 }));
 
 vi.mock("./lens-settings", () => ({
-  getAllLensKeyboards: () => ({ Defy: { product: "Defy" } }),
+  getAllLensKeyboards: () => Object.fromEntries(fake.keyboards.map(product => [product, { product }])),
   getLastOverlayShown: () => fake.rememberedShown,
   getLensKeyboard: () => ({ product: "Defy" }),
   getLensSettings: () => ({ overlayAutoShow: fake.autoShow, overlayAutoShowDuration: AUTO_SHOW_DURATION_MS }),
@@ -88,8 +95,12 @@ vi.mock("./overlay-window", () => ({
   broadcastState: vi.fn(),
   createOverlayWindow: vi.fn((onReady: () => void, showOnStart: boolean) => {
     fake.alive = true;
-    fake.visible = showOnStart;
-    onReady();
+    const ready = () => {
+      fake.visible = showOnStart;
+      onReady();
+    };
+    if (fake.slowWindow) fake.finishLoading = ready;
+    else ready();
   }),
   destroyOverlayWindow: vi.fn(() => {
     fake.alive = false;
@@ -303,5 +314,83 @@ describe("Letting go of the layer the overlay came up for", () => {
     changeLayer(DEFAULT_LAYER);
     expect(pushActiveLayer.mock.calls).toEqual([[HELD_LAYER], [DEFAULT_LAYER]]);
     expect(hideOverlay).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("An overlay that was on screen when Bazecor was last closed", () => {
+  /** Lens being enabled at startup, with nothing cleared afterwards. */
+  async function enableLens() {
+    vi.resetModules();
+    const { overlayController } = await import("./overlay-controller");
+    const { createOverlayWindow, showOverlay } = await import("./overlay-window");
+    [createOverlayWindow, showOverlay].forEach(mock => vi.mocked(mock).mockClear());
+    overlayController.enable();
+    return { createOverlayWindow: vi.mocked(createOverlayWindow), showOverlay: vi.mocked(showOverlay) };
+  }
+
+  const findKeyboard = (product: string) => fake.hid?.emit("active-changed", product);
+
+  beforeEach(() => {
+    Object.assign(fake, { hid: null, alive: false, visible: false, rememberedShown: true, autoShow: true });
+    Object.assign(fake, { keyboards: ["Defy", "Raise2"], slowWindow: true, finishLoading: null });
+  });
+
+  afterEach(() => {
+    Object.assign(fake, { keyboards: ["Defy"], slowWindow: false, finishLoading: null });
+  });
+
+  test("with one keyboard registered, the window is created on screen", async () => {
+    fake.keyboards = ["Defy"];
+    const { createOverlayWindow, showOverlay } = await enableLens();
+    fake.finishLoading?.();
+
+    expect(createOverlayWindow.mock.calls[0][1]).toBe(true);
+    expect(fake.visible).toBe(true);
+    expect(showOverlay).not.toHaveBeenCalled();
+  });
+
+  test("with two, it waits for a keyboard and comes back when one is found", async () => {
+    const { createOverlayWindow, showOverlay } = await enableLens();
+    fake.finishLoading?.();
+
+    // Nothing to draw yet, and the placeholder is not to be put on screen.
+    expect(createOverlayWindow.mock.calls[0][1]).toBe(false);
+    expect(fake.visible).toBe(false);
+
+    findKeyboard("Defy");
+    expect(showOverlay).toHaveBeenCalledTimes(1);
+    expect(fake.visible).toBe(true);
+  });
+
+  test("it comes back just the same when the keyboard is found before the window has loaded", async () => {
+    const { showOverlay } = await enableLens();
+
+    // The usual order at startup: opening the keyboard takes a few
+    // milliseconds, loading the overlay's page a good deal longer.
+    findKeyboard("Defy");
+    expect(showOverlay).not.toHaveBeenCalled();
+
+    fake.finishLoading?.();
+    expect(showOverlay).toHaveBeenCalledTimes(1);
+    expect(fake.visible).toBe(true);
+  });
+
+  test("with no keyboard found, the loaded window stays hidden", async () => {
+    const { showOverlay } = await enableLens();
+    fake.finishLoading?.();
+
+    expect(showOverlay).not.toHaveBeenCalled();
+    expect(fake.visible).toBe(false);
+  });
+
+  test("an overlay that was hidden last time stays hidden", async () => {
+    fake.rememberedShown = false;
+    const { showOverlay } = await enableLens();
+
+    findKeyboard("Defy");
+    fake.finishLoading?.();
+
+    expect(showOverlay).not.toHaveBeenCalled();
+    expect(fake.visible).toBe(false);
   });
 });
