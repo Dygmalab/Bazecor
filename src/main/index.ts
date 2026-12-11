@@ -83,6 +83,10 @@ if (!app.requestSingleInstanceLock()) {
   // that is. Starting the whole app because a script asked it to quit, or to
   // change the overlay's opacity, would be the opposite of what was asked.
   process.stderr.write("Bazecor is not running\n");
+  // app.exit() skips the shutdown that would give back the lock we just took,
+  // which left its files in the profile and a socket directory in /tmp after
+  // every such launch. Give it back first.
+  app.releaseSingleInstanceLock();
   app.exit(1);
 } else {
   app.on("second-instance", (_event, argv) => {
