@@ -5,6 +5,8 @@ const fake = vi.hoisted(() => {
   let opacity = 1;
   let visible = false;
   let resizable = false;
+  // What the window reports as its bounds: like Chromium, whatever it was last given.
+  const state = { bounds: { x: 0, y: 0, width: 997, height: 462 } };
   const send = vi.fn();
   const hide = vi.fn(() => {
     visible = false;
@@ -28,8 +30,10 @@ const fake = vi.hoisted(() => {
     setOpacity: (v: number) => {
       opacity = v;
     },
-    getBounds: () => ({ x: 0, y: 0, width: 997, height: 462 }),
-    setBounds: vi.fn(),
+    getBounds: () => ({ ...state.bounds }),
+    setBounds: vi.fn((b: Partial<Electron.Rectangle>) => {
+      state.bounds = { ...state.bounds, ...b };
+    }),
     setAlwaysOnTop: vi.fn(),
     setIgnoreMouseEvents: vi.fn(),
     on: vi.fn(),
@@ -38,9 +42,13 @@ const fake = vi.hoisted(() => {
   };
   return {
     win,
+    state,
     send,
     hide,
     setResizable,
+    // The overlay bounds in config.json, and what gets written back to it.
+    savedBounds: null as Electron.Rectangle | null,
+    setOverlayBounds: vi.fn(),
     // What Chromium reports as --ozone-platform; "wayland" is the native backend.
     ozonePlatform: "",
     // Not in overlay mode by default, which keeps showOverlay() clear of the window styling.
@@ -63,8 +71,8 @@ vi.mock("../../main/managers/Window", () => ({ default: { getWindow: (): null =>
 
 vi.mock("./lens-settings", () => ({
   getLensSettings: () => fake.settings,
-  getOverlayBounds: (): null => null,
-  setOverlayBounds: vi.fn(),
+  getOverlayBounds: () => fake.savedBounds,
+  setOverlayBounds: fake.setOverlayBounds,
 }));
 
 const FADE_OUT_MS = 150;
@@ -252,5 +260,95 @@ describe("lifting the fixed-size hints on Wayland", () => {
     fake.settings.resizeMode = true;
     applyResizeModeLive(true);
     expect(lifts()).toBe(1);
+  });
+});
+
+describe("the overlay position that is saved", () => {
+  const realPlatform = process.platform;
+  const SAVED = { x: 300, y: 200, width: 997, height: 462 };
+  const PERSIST_MS = 500;
+
+  /** A fresh window module with the overlay up, restored from SAVED. */
+  async function shownOverlayOn(ozonePlatform: string) {
+    fake.ozonePlatform = ozonePlatform;
+    fake.savedBounds = { ...SAVED };
+    fake.state.bounds = { ...SAVED };
+    vi.resetModules();
+    const overlay = await import("./overlay-window");
+    overlay.showOverlay();
+    vi.advanceTimersByTime(3100);
+    fake.win.setBounds.mockClear();
+    fake.setOverlayBounds.mockClear();
+    return overlay;
+  }
+
+  /** What config.json would hold now. */
+  const saved = () => fake.setOverlayBounds.mock.calls.at(-1)?.[0] ?? SAVED;
+  const resizeHandlers = () => fake.win.on.mock.calls.filter(([event]) => event === "resize").map(([, handler]) => handler);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    Object.defineProperty(process, "platform", { value: "linux" });
+    fake.settings = { overlayMode: true, opacity: 1, resizeMode: true };
+    fake.win.on.mockClear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    Object.defineProperty(process, "platform", { value: realPlatform });
+    fake.ozonePlatform = "";
+    fake.savedBounds = null;
+    fake.state.bounds = { x: 0, y: 0, width: 997, height: 462 };
+    fake.settings = { overlayMode: false, opacity: 1, resizeMode: false };
+  });
+
+  test("under X11 the in-app move is carried out and saved", async () => {
+    const { overlayMove } = await shownOverlayOn("");
+
+    overlayMove(1050, 560);
+    vi.advanceTimersByTime(PERSIST_MS);
+
+    expect(fake.win.setBounds).toHaveBeenCalledWith({ ...SAVED, x: 1050, y: 560 });
+    expect(saved()).toEqual({ ...SAVED, x: 1050, y: 560 });
+  });
+
+  test("on Wayland it moves nothing, so there is no new position to save", async () => {
+    const { overlayMove, overlayMoveBy } = await shownOverlayOn("wayland");
+
+    overlayMove(1050, 560);
+    overlayMoveBy(40, 40);
+    vi.advanceTimersByTime(PERSIST_MS);
+
+    expect(fake.win.setBounds).not.toHaveBeenCalled();
+    expect(saved()).toEqual(SAVED);
+  });
+
+  test("on Wayland a resize by the compositor is saved with the position that was there", async () => {
+    await shownOverlayOn("wayland");
+
+    // Chromium has no position for a Wayland window to report.
+    fake.state.bounds = { x: 0, y: 0, width: 1200, height: 556 };
+    resizeHandlers().forEach(handler => handler());
+    vi.advanceTimersByTime(PERSIST_MS);
+
+    expect(saved()).toEqual({ ...SAVED, width: 1200, height: 556 });
+  });
+
+  test("on Wayland a resize from the left-hand handle does not shift it either", async () => {
+    const { overlayResize } = await shownOverlayOn("wayland");
+
+    overlayResize("w", -100, 0);
+    vi.advanceTimersByTime(PERSIST_MS);
+
+    expect(saved()).toEqual({ ...SAVED, width: SAVED.width + 100 });
+  });
+
+  test("under X11 the same resize moves the left edge, and that is saved", async () => {
+    const { overlayResize } = await shownOverlayOn("");
+
+    overlayResize("w", -100, 0);
+    vi.advanceTimersByTime(PERSIST_MS);
+
+    expect(saved()).toEqual({ ...SAVED, x: SAVED.x - 100, width: SAVED.width + 100 });
   });
 });
