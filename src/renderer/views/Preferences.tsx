@@ -332,14 +332,29 @@ const Preferences = (props: PreferencesProps) => {
         newKbData.mouseSpeed = speedParsed;
       });
 
+      await state.currentDevice.command("mouse.speedDelay").then((speedDelay: string) => {
+        const speedDelayParsed = speedDelay ? parseInt(speedDelay, 10) : NaN;
+        newKbData.mouseSpeedDelay = Number.isNaN(speedDelayParsed) ? 10 : speedDelayParsed;
+      });
+
       await state.currentDevice.command("mouse.accelSpeed").then((accelSpeed: string) => {
         const accelSpeedParsed = accelSpeed ? parseInt(accelSpeed, 10) : 1;
         newKbData.mouseAccelSpeed = accelSpeedParsed;
       });
 
+      await state.currentDevice.command("mouse.accelDelay").then((accelDelay: string) => {
+        const accelDelayParsed = accelDelay ? parseInt(accelDelay, 10) : NaN;
+        newKbData.mouseAccelDelay = Number.isNaN(accelDelayParsed) ? 600 : accelDelayParsed;
+      });
+
       await state.currentDevice.command("mouse.wheelSpeed").then((wheelSpeed: string) => {
         const wheelSpeedParsed = wheelSpeed ? parseInt(wheelSpeed, 10) : 1;
         newKbData.mouseWheelSpeed = wheelSpeedParsed;
+      });
+
+      await state.currentDevice.command("mouse.wheelDelay").then((wheelDelay: string) => {
+        const wheelDelayParsed = wheelDelay ? parseInt(wheelDelay, 10) : NaN;
+        newKbData.mouseWheelDelay = Number.isNaN(wheelDelayParsed) ? 100 : wheelDelayParsed;
       });
 
       await state.currentDevice.command("mouse.speedLimit").then((speedLimit: string) => {
