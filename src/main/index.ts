@@ -20,8 +20,6 @@ import {
 } from "../lens/main/overlay-controller";
 import { LensCommand, needsRunningInstance, parseLensCommands, resolveSwitch } from "../lens/main/lens-cli";
 import { isAppQuitting, markAppQuitting } from "./managers/AppLifecycle";
-import configureTroll from "./troll/configureTroll";
-import trollService from "./troll/TrollService";
 
 if (process.env.NODE_ENV === "development") {
   log.transports.console.level = "verbose";
@@ -111,7 +109,6 @@ app.on("ready", async () => {
   setTheme();
   configureLens();
   configureTray();
-  configureTroll();
   // Logout/restart/shutdown (NSWorkspaceWillPowerOffNotification on macOS) is
   // a real quit, not a Dock "Quit" to redirect into a window close: mark it so
   // the before-quit handler below lets it through instead of cancelling it.
@@ -174,8 +171,6 @@ let hidReleased = false;
 app.on("will-quit", event => {
   if (hidReleased) return;
   event.preventDefault();
-  // Give the Troll's sensors back to the system before anything else goes.
-  trollService.dispose();
   overlayController
     .shutdown()
     .catch(err => log.warn("Error shutting down the Lens overlay", err))
