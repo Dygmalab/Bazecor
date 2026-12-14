@@ -11,7 +11,7 @@
         }
       },
       {
-        "fromBazecor": "1.13.0",
+        "fromBazecor": "1.14.0",
         "ranges": {
           "Defy": "<4.0.0-0",
           "Raise2": "<3.0.0-0",
