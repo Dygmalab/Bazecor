@@ -176,7 +176,12 @@ app.on("will-quit", event => {
     .catch(err => log.warn("Error shutting down the Lens overlay", err))
     .finally(() => {
       hidReleased = true;
-      app.quit();
+      // Not from here. With no HID device open there is nothing to wait for, so
+      // this runs before the will-quit we just cancelled has returned. Electron
+      // ignores a quit asked for while it is still inside one and then clears
+      // the cancelled one, which would leave the app up until it is asked a
+      // second time. Ask once that event is over.
+      setImmediate(() => app.quit());
     });
 });
 
