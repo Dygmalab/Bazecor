@@ -162,6 +162,11 @@ class OverlayController {
       }
       pushState(this.getState());
       broadcastSettings(getLensSettings());
+      // The model can get here first. A keyboard is found within a few
+      // milliseconds of the listener starting, sooner than this window loads,
+      // and applyPendingShow() could do nothing with it then: the window was
+      // not ready to be shown. Nothing asks again, so ask here.
+      this.applyPendingShow();
     }, showOnStart);
   }
 
@@ -345,10 +350,12 @@ class OverlayController {
     this.applyPendingShow();
   }
 
-  /** A model is available again: reveal the overlay if it was meant to be on
-   * screen but had nothing to draw at the time (see pendingShow). */
+  /** Reveals the overlay if it was meant to be on screen but had nothing to
+   * draw at the time (see pendingShow). It takes both a model and a window that
+   * is ready, and they arrive in either order, so this is called when each of
+   * them does. */
   private applyPendingShow(): void {
-    if (!this.pendingShow) return;
+    if (!this.pendingShow || this.currentModel === null) return;
     if (!this.enabled || !this.overlayActive || !overlayAlive()) return;
     this.pendingShow = false;
     if (!isOverlayVisible()) showOverlay();
