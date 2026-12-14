@@ -503,6 +503,15 @@ export function createOverlayWindow(onReady: () => void, showOnStart: boolean): 
     // over other apps' full-screen Spaces without transforming the process to
     // UIElement (which would hide Bazecor's Dock icon).
     ...(process.platform === "darwin" ? { type: "panel" as const } : {}),
+    // X11, XWayland included: the overlay is shown without taking focus, and a
+    // window manager flags an ordinary window that does that. KWin marks it as
+    // demanding attention, and GNOME Shell posts a "“Dygma Lens” is ready"
+    // notification. Neither does it for a window of this type, the EWMH one
+    // for something that is shown and not worked in. Mutter also keeps such a
+    // window out of the taskbar and the window switcher, which skipTaskbar
+    // asks for and Electron only does on Windows and macOS. A Wayland client
+    // has no window types, and the option does nothing there.
+    ...(process.platform === "linux" ? { type: "notification" as const } : {}),
     webPreferences: {
       preload: LENS_WINDOW_PRELOAD_WEBPACK_ENTRY,
       contextIsolation: true,
