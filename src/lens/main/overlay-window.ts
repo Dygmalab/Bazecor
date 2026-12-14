@@ -32,6 +32,16 @@ function getWin(): BrowserWindow | null {
   return LensOverlay.getWindow();
 }
 
+// True for Electron running as a Wayland client, which is narrower than a
+// Wayland session: under XWayland the app is an X11 client exactly as on Xorg,
+// self-positioning and global pointer coordinates work, and the in-app handles
+// and the bounds guard below stay in charge. Chromium records the backend it
+// settled on as --ozone-platform, whether that was passed in or resolved from a
+// platform hint, and leaves the switch off when it simply fell through to its
+// X11 default — so the switch is the backend actually in use, where
+// XDG_SESSION_TYPE / WAYLAND_DISPLAY only say what the session could offer.
+const WAYLAND = process.platform === "linux" && app.commandLine.getSwitchValue("ozone-platform") === "wayland";
+
 // ── Window opacity ────────────────────────────────────────────────────────────
 // BrowserWindow.setOpacity() only exists on Windows and macOS: on Linux it does
 // nothing and getOpacity() always reports 1, so the Opacity setting and the
@@ -68,10 +78,24 @@ function persistOverlayBounds(): void {
   if (overlayBounds) setOverlayBounds(overlayBounds);
 }
 
+/**
+ * Takes `b` as the bounds the overlay is to come back to.
+ *
+ * As a Wayland client the window is never told where it is and cannot put
+ * itself anywhere, so the position in its bounds is only what this file last
+ * passed to setBounds(), or zero. Remembering that would replace a position
+ * that was real, saved in a session under X11, with one the window never had.
+ * On Wayland only the size is taken; the position stays as it was saved.
+ */
+function rememberOverlayBounds(b: Electron.Rectangle): void {
+  const kept = WAYLAND ? (overlayBounds ?? getOverlayBounds()) : null;
+  overlayBounds = kept ? { x: kept.x, y: kept.y, width: b.width, height: b.height } : b;
+}
+
 function schedulePersistBounds(): void {
   const win = getWin();
   if (!win || !overlayStyleApplied) return;
-  overlayBounds = win.getBounds();
+  rememberOverlayBounds(win.getBounds());
   if (persistBoundsTimer) clearTimeout(persistBoundsTimer);
   persistBoundsTimer = setTimeout(() => {
     persistBoundsTimer = null;
@@ -172,17 +196,8 @@ function preventOverlayResize(e: { preventDefault(): void }): void {
 // nor reports global pointer coordinates. So on Wayland the compositor owns
 // move/resize: map with fixed-size hints, then once the surface is actually
 // mapped lift them (while Resize Mode is on) so SUPER+drag / resizewindow work,
-// and re-pin them before every hide so the NEXT map floats again.
-//
-// This is for Electron running as a Wayland client, which is narrower than a
-// Wayland session: under XWayland the app is an X11 client exactly as on Xorg,
-// self-positioning and global pointer coordinates work, and the in-app handles
-// and the bounds guard below stay in charge. Chromium records the backend it
-// settled on as --ozone-platform, whether that was passed in or resolved from a
-// platform hint, and leaves the switch off when it simply fell through to its
-// X11 default — so the switch is the backend actually in use, where
-// XDG_SESSION_TYPE / WAYLAND_DISPLAY only say what the session could offer.
-const WAYLAND = process.platform === "linux" && app.commandLine.getSwitchValue("ozone-platform") === "wayland";
+// and re-pin them before every hide so the NEXT map floats again. (WAYLAND, at
+// the top of this file, says when that applies.)
 let resizableSyncTimer: ReturnType<typeof setTimeout> | null = null;
 // How long after a show the hints are lifted — see scheduleResizableSync().
 const RESIZABLE_SYNC_MS = 1000;
@@ -276,7 +291,7 @@ export function applyOverlayMode(enabled: boolean): void {
     const restored = overlayBounds ?? normalBounds;
     const fitted = trimToAspectRatio(restored, activeAspectRatio);
     const trimmed = fitted.width !== restored.width || fitted.height !== restored.height;
-    if (trimmed) overlayBounds = fitted;
+    if (trimmed) rememberOverlayBounds(fitted);
     overlayLockedBounds = { ...fitted };
     setWindowOpacity(win, settings.opacity);
     // macOS: follow the user to whatever Space/full-screen app they're on, so
@@ -320,7 +335,7 @@ export function applyOverlayMode(enabled: boolean): void {
     win.removeListener("will-resize", preventOverlayResize);
     win.removeListener("resize", guardOverlayBounds);
     win.removeListener("resize", adoptExternalResize);
-    overlayBounds = win.getBounds();
+    rememberOverlayBounds(win.getBounds());
     persistOverlayBounds();
     setWindowOpacity(win, 1.0);
     win.setAlwaysOnTop(false);
@@ -594,7 +609,7 @@ export function createOverlayWindow(onReady: () => void, showOnStart: boolean): 
     // gestures rebuild the window now, but log it so the cause is visible.
     log.info("[Lens] Overlay window is closing");
     if (overlayStyleApplied) {
-      overlayBounds = w.getBounds();
+      rememberOverlayBounds(w.getBounds());
       persistOverlayBounds();
     }
   });
@@ -620,7 +635,7 @@ export function destroyOverlayWindow(): void {
   if (win && !win.isDestroyed()) {
     // Remember position/size for the next enable (and persist for the next session).
     if (overlayStyleApplied) {
-      overlayBounds = win.getBounds();
+      rememberOverlayBounds(win.getBounds());
       persistOverlayBounds();
     }
     win.destroy();
@@ -734,7 +749,7 @@ export function applyResizeModeLive(v: boolean): void {
     if (fitted.width !== base.width || fitted.height !== base.height) {
       if (overlayLockedBounds) overlayLockedBounds = fitted;
       win.setBounds(fitted);
-      overlayBounds = fitted;
+      rememberOverlayBounds(fitted);
       persistOverlayBounds();
     }
   }
@@ -754,7 +769,10 @@ export function applyResizeModeLive(v: boolean): void {
 
 export function overlayMove(x: number, y: number): void {
   const win = getWin();
-  if (!win) return;
+  // A Wayland client cannot move its own window: the compositor does that (see
+  // the Wayland block above), and the target worked out by the renderer comes
+  // from screen coordinates it does not have there.
+  if (!win || WAYLAND) return;
   // Absolute positioning: the renderer computes the target top-left from the
   // cursor's screen position minus the grab offset, so it self-corrects every
   // frame and never accumulates. Pin the size to the locked overlay size (our
@@ -769,7 +787,7 @@ export function overlayMove(x: number, y: number): void {
 
 export function overlayMoveBy(dx: number, dy: number): void {
   const win = getWin();
-  if (!win) return;
+  if (!win || WAYLAND) return;
   // Same reasoning as overlayResize below: build on our own last-known bounds,
   // not a fresh (potentially DWM-rounded) read-back, so per-frame deltas can't
   // compound into drift.
