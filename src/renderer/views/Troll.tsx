@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@Renderer/components/a
 import TrollKeyboardConnect from "@Renderer/modules/Troll/TrollKeyboardConnect";
 import type Device from "../../api/comms/Device";
 import type { TrollLive, TrollState } from "../../main/troll/types";
+import { SCROLL_KEYS } from "../../main/troll/scrollMode";
 
 const STEP_TEXT: Record<string, { text: string; button: string }> = {
   toBottom: { text: "Slide the sleeve all the way down to the BOTTOM stop.", button: "Next" },
@@ -111,6 +112,8 @@ const Troll = ({ onConnect }: { onConnect: (device: Device) => Promise<void> }) 
   const canRun = canCalibrate && state.calibration !== null;
   const { autoLayer } = state;
   const setAutoLayer = (change: Partial<TrollState["autoLayer"]>) => ipcRenderer.invoke("troll-set-autolayer", change);
+  const { scroll } = state;
+  const setScroll = (change: Partial<TrollState["scroll"]>) => ipcRenderer.invoke("troll-set-scroll", change);
   const now = Date.now();
   const step = state.calibrationStep && state.calibrationStep !== "done" ? STEP_TEXT[state.calibrationStep] : null;
 
@@ -416,6 +419,59 @@ const Troll = ({ onConnect }: { onConnect: (device: Device) => Promise<void> }) 
             />
             <span className="w-48 text-xs text-gray-300">off after {autoLayer.idleMs} ms at rest</span>
           </label>
+        </Section>
+      )}
+
+      {backendReady && (
+        <Section title="6. Scroll key">
+          <p className="text-sm text-gray-300 dark:text-gray-200">
+            Hold this key and rotate the sleeve to scroll instead of moving the cursor sideways; tap it to keep scrolling until
+            the next press. Sliding the sleeve still moves the cursor up and down. Put the key on your keyboard&apos;s mouse layer
+            in the Layout Editor (in <strong>F13+</strong>): it types nothing, so it is safe anywhere.
+          </p>
+          <label htmlFor="troll-scroll-key" className="flex items-center gap-3 text-sm">
+            Key
+            <select
+              id="troll-scroll-key"
+              className="rounded-md px-2 py-1 bg-gray-25 dark:bg-gray-600"
+              value={scroll.key}
+              onChange={e => setScroll({ key: e.target.value as TrollState["scroll"]["key"] })}
+            >
+              {SCROLL_KEYS.map(key => (
+                <option key={key} value={key}>
+                  {key}
+                </option>
+              ))}
+            </select>
+            {state.scrollActive && (
+              <span className="rounded-md px-2 py-1 text-xs font-semibold bg-purple-200 text-gray-25">SCROLLING</span>
+            )}
+          </label>
+          <label htmlFor="troll-scroll-speed" className="flex items-center gap-3 text-sm">
+            Speed
+            <input
+              id="troll-scroll-speed"
+              type="range"
+              min={0.1}
+              max={5}
+              step={0.1}
+              value={scroll.speed}
+              onChange={e => setScroll({ speed: Number(e.target.value) })}
+            />
+            <span className="w-48 text-xs text-gray-300">{scroll.speed.toFixed(1)} px per sensor count</span>
+          </label>
+          <label htmlFor="troll-scroll-invert" className="flex items-center gap-3 text-sm">
+            <input
+              id="troll-scroll-invert"
+              type="checkbox"
+              checked={scroll.invert}
+              onChange={e => setScroll({ invert: e.target.checked })}
+            />
+            Reverse the scroll direction
+          </label>
+          {state.platform === "darwin" && !state.permissions?.accessibility && (
+            <p className="text-sm text-red-200">Scrolling on macOS needs the Accessibility permission (section 1).</p>
+          )}
         </Section>
       )}
     </div>

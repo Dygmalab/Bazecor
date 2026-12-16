@@ -72,6 +72,7 @@ export const PROTOTYPES: Record<string, string[]> = {
     "int CGWarpMouseCursorPosition(TrollCGPoint position)",
     "int CGAssociateMouseAndMouseCursorPosition(bool connected)",
     "bool CGEventSourceButtonState(int32_t stateID, uint32_t button)",
+    "bool CGEventSourceKeyState(int32_t stateID, uint16_t key)",
   ],
   ApplicationServices: ["bool AXIsProcessTrusted()"],
 };
@@ -90,6 +91,18 @@ const LISTEN_EVENT = 1; // kIOHIDRequestTypeListenEvent
 const HID_TAP = 0; // kCGHIDEventTap
 const COMBINED_STATE = 0; // kCGEventSourceStateCombinedSessionState
 const LINE_UNITS = 1; // kCGScrollEventUnitLine
+const PIXEL_UNITS = 0; // kCGScrollEventUnitPixel
+/** macOS virtual key codes of F13 … F20 (kVK_F13 …). */
+const MAC_F_KEYS: Record<string, number> = {
+  F13: 0x69,
+  F14: 0x6b,
+  F15: 0x71,
+  F16: 0x6a,
+  F17: 0x40,
+  F18: 0x4f,
+  F19: 0x50,
+  F20: 0x5a,
+};
 const FIELD_CLICK_STATE = 1; // kCGMouseEventClickState
 const FIELD_DELTA_X = 4; // kCGMouseEventDeltaX
 const FIELD_DELTA_Y = 5; // kCGMouseEventDeltaY
@@ -341,6 +354,14 @@ export function createMacHost(): MacHost {
     },
 
     anyMouseButtonDown: () => [0, 1, 2, 3, 4].some(b => api.CGEventSourceButtonState(COMBINED_STATE, b)),
+
+    isKeyDown: (key: string) => key in MAC_F_KEYS && Boolean(api.CGEventSourceKeyState(COMBINED_STATE, MAC_F_KEYS[key])),
+
+    scroll(pixels: number) {
+      const amount = Math.round(pixels);
+      // CoreGraphics' wheel is positive upwards. Posting needs Accessibility.
+      if (amount !== 0 && isTrusted()) post(api.CGEventCreateScrollWheelEvent2(null, PIXEL_UNITS, 1, -amount, 0, 0));
+    },
   };
   return host;
 }

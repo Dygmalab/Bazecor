@@ -2,6 +2,7 @@ import { ipcMain } from "electron";
 import trollService from "./TrollService";
 import type { AutoLayerConfig } from "./autoLayer";
 import type { TrollPermissions } from "./host";
+import type { ScrollConfig } from "./scrollMode";
 
 const CHANNELS = [
   "troll-get-state",
@@ -14,6 +15,7 @@ const CHANNELS = [
   "troll-set-margin",
   "troll-set-autolayer",
   "troll-test-autolayer",
+  "troll-set-scroll",
   "troll-identify",
   "troll-calibrate-start",
   "troll-calibrate-next",
@@ -35,6 +37,7 @@ const configureTroll = () => {
   ipcMain.handle("troll-set-gain", (_e, gain: number) => trollService.setGain(gain));
   ipcMain.handle("troll-set-margin", (_e, margin: number) => trollService.setEdgeMargin(margin));
   ipcMain.handle("troll-set-autolayer", (_e, change: Partial<AutoLayerConfig>) => trollService.setAutoLayer(change));
+  ipcMain.handle("troll-set-scroll", (_e, change: Partial<ScrollConfig>) => trollService.setScroll(change));
   ipcMain.handle("troll-test-autolayer", () => trollService.testAutoLayer());
   ipcMain.handle("troll-identify", () => trollService.startIdentify());
   ipcMain.handle("troll-calibrate-start", () => trollService.startCalibration());

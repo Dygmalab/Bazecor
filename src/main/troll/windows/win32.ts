@@ -6,6 +6,16 @@ import { Rect } from "../types";
 
 const POINT = koffi.struct("TROLL_POINT", { x: "long", y: "long" });
 const RECT = koffi.struct("TROLL_RECT", { left: "long", top: "long", right: "long", bottom: "long" });
+// INPUT with its MOUSEINPUT member, for SendInput (koffi aligns `mi` to 8 on x64: 40 bytes).
+const MOUSEINPUT = koffi.struct("TROLL_MOUSEINPUT", {
+  dx: "long",
+  dy: "long",
+  mouseData: "int32_t",
+  dwFlags: "uint32_t",
+  time: "uint32_t",
+  dwExtraInfo: "uintptr_t",
+});
+const INPUT = koffi.struct("TROLL_INPUT", { type: "uint32_t", mi: MOUSEINPUT });
 const MonitorEnumProc = koffi.proto(
   "int __stdcall TrollMonitorEnumProc(void *monitor, void *hdc, TROLL_RECT *rect, intptr_t data)",
 );
@@ -15,6 +25,7 @@ let api: {
   getCursorPos: (point: { x?: number; y?: number }) => number;
   enumDisplayMonitors: (hdc: null, clip: null, proc: unknown, data: number) => number;
   getAsyncKeyState: (vk: number) => number;
+  sendInput: (count: number, inputs: unknown[], size: number) => number;
 } | null = null;
 
 const load = () => {
@@ -37,6 +48,7 @@ const load = () => {
       "int __stdcall EnumDisplayMonitors(void *hdc, void *clip, TrollMonitorEnumProc *proc, intptr_t data)",
     ),
     getAsyncKeyState: user32.func("int16_t __stdcall GetAsyncKeyState(int vk)"),
+    sendInput: user32.func("uint32_t __stdcall SendInput(uint32_t count, TROLL_INPUT *inputs, int size)"),
   };
   return api;
 };
@@ -60,6 +72,33 @@ export function anyMouseButtonDown(): boolean {
   const { getAsyncKeyState } = load();
   // eslint-disable-next-line no-bitwise
   return MOUSE_BUTTONS.some(vk => (getAsyncKeyState(vk) & 0x8000) !== 0);
+}
+
+/** F13 … F20 as virtual-key codes (VK_F13 = 0x7C). */
+const VK_F13 = 0x7c;
+
+/** Whether F13–F20 is held, from any keyboard. */
+export function isKeyDown(key: string): boolean {
+  const n = Number(key.slice(1));
+  if (!(n >= 13 && n <= 24)) return false;
+  // eslint-disable-next-line no-bitwise
+  return (load().getAsyncKeyState(VK_F13 + n - 13) & 0x8000) !== 0;
+}
+
+const INPUT_MOUSE = 0;
+const MOUSEEVENTF_WHEEL = 0x0800;
+/** One wheel notch (120) is about 40 px of scrolling in most apps. */
+const WHEEL_PER_PIXEL = 3;
+
+/** Scrolls by the given pixels (+ = down), with fine-grained wheel deltas so it is smooth. */
+export function scroll(pixels: number) {
+  const delta = Math.round(-pixels * WHEEL_PER_PIXEL);
+  if (delta === 0) return;
+  const input = {
+    type: INPUT_MOUSE,
+    mi: { dx: 0, dy: 0, mouseData: delta, dwFlags: MOUSEEVENTF_WHEEL, time: 0, dwExtraInfo: 0 },
+  };
+  load().sendInput(1, [input], koffi.sizeof(INPUT));
 }
 
 /** All monitors, in physical desktop pixels. */

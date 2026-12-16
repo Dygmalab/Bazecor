@@ -23,6 +23,10 @@ export interface TrollHost {
   getMonitors(): Rect[];
   /** Any mouse button held, from any mouse (keeps the auto-layer on). */
   anyMouseButtonDown(): boolean;
+  /** Whether a key (F13–F20) is held on any keyboard: the scroll key. */
+  isKeyDown(key: string): boolean;
+  /** Scrolls the window under the cursor by pixels (+ = down). */
+  scroll(pixels: number): void;
 }
 
 export interface TrollPermissions {

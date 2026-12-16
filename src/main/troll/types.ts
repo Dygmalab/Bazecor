@@ -8,6 +8,7 @@
 
 import type { AutoLayerConfig } from "./autoLayer";
 import type { TrollPermissions } from "./host";
+import type { ScrollConfig } from "./scrollMode";
 
 /** A monitor in the coordinates the cursor uses: physical pixels on Windows,
  * points on macOS. */
@@ -84,6 +85,10 @@ export interface TrollState {
   autoLayer: AutoLayerConfig;
   /** The auto-layer is on right now. */
   autoLayerActive: boolean;
+  /** Scroll key: the sleeve's rotation scrolls while it is held. */
+  scroll: ScrollConfig;
+  /** Scrolling right now. */
+  scrollActive: boolean;
   mode: TrollMode;
   calibrationStep: "toBottom" | "toTop" | "rotateRight" | "done" | null;
   calibrationError: string | null;

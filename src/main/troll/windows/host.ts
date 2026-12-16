@@ -27,5 +27,7 @@ export function createWindowsHost(dllPath: string): TrollHost {
     setCursorPos: win32.setCursorPos,
     getMonitors: win32.getMonitors,
     anyMouseButtonDown: win32.anyMouseButtonDown,
+    isKeyDown: win32.isKeyDown,
+    scroll: win32.scroll,
   };
 }
