@@ -85,6 +85,16 @@ describe("SleeveTracker", () => {
   });
 });
 
+describe("SleeveTracker.setPosition", () => {
+  it("re-anchors the position and drops the motion still pending", () => {
+    const tracker = new SleeveTracker(calibration, 0, 0.9, 10);
+    tracker.feed({ sensor: 0, dx: 50, dy: 50, t: 0 });
+    tracker.setPosition(0.25);
+    expect(tracker.flush(100)).toBeNull();
+    expect(tracker.getPosition()).toBeCloseTo(0.25);
+  });
+});
+
 describe("CalibrationSession", () => {
   // Sensor 0 is mounted with the slide on -X; sensor 1 rotated 180° (slide on +X).
   const slide = (from: number, to: number, t0: number): SensorDelta[] => {

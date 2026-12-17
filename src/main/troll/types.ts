@@ -9,6 +9,7 @@
 import type { AutoLayerConfig } from "./autoLayer";
 import type { TrollPermissions } from "./host";
 import type { ScrollConfig } from "./scrollMode";
+import type { FreezeConfig } from "./freezeKey";
 
 /** A monitor in the coordinates the cursor uses: physical pixels on Windows,
  * points on macOS. */
@@ -89,6 +90,10 @@ export interface TrollState {
   scroll: ScrollConfig;
   /** Scrolling right now. */
   scrollActive: boolean;
+  /** Freeze key: the sleeve doesn't move the cursor while it is held. */
+  freeze: FreezeConfig;
+  /** Frozen right now. */
+  freezeActive: boolean;
   mode: TrollMode;
   calibrationStep: "toBottom" | "toTop" | "rotateRight" | "done" | null;
   calibrationError: string | null;

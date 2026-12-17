@@ -14,6 +14,7 @@ import { CalibrationSession } from "./calibration";
 import { DEFAULT_EDGE_MARGIN, SleeveTracker } from "./tracker";
 import { AutoLayer, AutoLayerConfig, DEFAULT_AUTO_LAYER } from "./autoLayer";
 import { DEFAULT_SCROLL, SCROLL_KEYS, ScrollConfig, ScrollMode } from "./scrollMode";
+import { DEFAULT_FREEZE, FreezeConfig } from "./freezeKey";
 import { columnSpans, mapCursor, yToPosition } from "./mapper";
 import { Rect, SleeveMotion, TrollCalibration, TrollLive, TrollMouse, TrollState, TrollMode } from "./types";
 import type { CaptureMode, MotionHandler, TrollHost, TrollPermissions } from "./host";
@@ -29,6 +30,7 @@ interface TrollSettings {
   edgeMargin: number;
   autoLayer: AutoLayerConfig;
   scroll: ScrollConfig;
+  freeze: FreezeConfig;
 }
 
 const DEFAULT_GAIN_X = 1;
@@ -60,11 +62,18 @@ class TrollService {
       edgeMargin: DEFAULT_EDGE_MARGIN,
       autoLayer: DEFAULT_AUTO_LAYER,
       scroll: DEFAULT_SCROLL,
+      freeze: DEFAULT_FREEZE,
     },
   });
 
   /** Scroll key held (or tapped): the sleeve's rotation scrolls instead of moving the cursor sideways. */
   private readonly scrollMode = new ScrollMode();
+
+  /** Freeze key held: the sleeve doesn't move the cursor. */
+  private frozen = false;
+
+  /** The keys polled while running, cached: the store reads the disk. */
+  private keys: { scroll: string; freeze: string } = { scroll: DEFAULT_SCROLL.key, freeze: DEFAULT_FREEZE.key };
 
   /** Turns a keyboard layer on while the sleeve moves; the renderer sends the commands. */
   private readonly autoLayer = new AutoLayer({ ...DEFAULT_AUTO_LAYER, ...this.store.get("autoLayer") }, change =>
@@ -151,6 +160,8 @@ class TrollService {
       autoLayerActive: this.autoLayerActive,
       scroll: this.scrollConfig(),
       scrollActive: this.scrollMode.active,
+      freeze: this.freezeConfig(),
+      freezeActive: this.frozen,
       mode: this.mode,
       calibrationStep: this.session ? this.session.step : null,
       calibrationError: this.calibrationError,
@@ -199,9 +210,22 @@ class TrollService {
 
   setScroll(change: Partial<ScrollConfig>) {
     const next = { ...this.scrollConfig(), ...change };
-    if (!SCROLL_KEYS.includes(next.key) || !(next.speed > 0 && next.speed <= 20)) return;
+    if (!SCROLL_KEYS.includes(next.key) || next.key === this.freezeConfig().key || !(next.speed > 0 && next.speed <= 20)) return;
     this.store.set("scroll", next);
+    this.keys.scroll = next.key;
     this.emitState();
+  }
+
+  setFreeze(change: Partial<FreezeConfig>) {
+    const next = { ...this.freezeConfig(), ...change };
+    if (!SCROLL_KEYS.includes(next.key) || next.key === this.scrollConfig().key) return;
+    this.store.set("freeze", next);
+    this.keys.freeze = next.key;
+    this.emitState();
+  }
+
+  private freezeConfig(): FreezeConfig {
+    return { ...DEFAULT_FREEZE, ...this.store.get("freeze") };
   }
 
   private scrollConfig(): ScrollConfig {
@@ -324,10 +348,11 @@ class TrollService {
     // The fusion closes a window on the next report; when the sleeve stops
     // there is none, so the last window is closed here.
     this.scrollMode.reset();
-    const scrollKey = this.scrollConfig().key;
+    this.keys = { scroll: this.scrollConfig().key, freeze: this.freezeConfig().key };
     this.flushTimer = setInterval(() => {
+      this.pollFreezeKey(this.keys.freeze);
       // The scroll key is polled here, every few ms, so a tap is never missed.
-      if (this.host && this.scrollMode.key(this.host.isKeyDown(scrollKey), performance.now())) {
+      if (this.host && this.scrollMode.key(this.host.isKeyDown(this.keys.scroll), performance.now())) {
         diag(`scroll ${this.scrollMode.active ? "ON" : "OFF"}`);
         this.emitState();
       }
@@ -338,10 +363,26 @@ class TrollService {
     this.autoLayerTimer = setInterval(() => {
       const down = this.host?.anyMouseButtonDown() ?? false;
       this.logButton(down);
-      // Scrolling keeps the layer on too: the scroll key sits on it.
-      if (this.autoLayer.active) this.autoLayer.tick(performance.now(), down || this.scrollMode.active);
+      // Scrolling and freezing keep the layer on too: their keys sit on it.
+      if (this.autoLayer.active) this.autoLayer.tick(performance.now(), down || this.scrollMode.active || this.frozen);
     }, AUTO_LAYER_TICK_MS);
     this.startLive();
+    this.emitState();
+  }
+
+  private pollFreezeKey(key: string) {
+    if (!this.host || !this.tracker) return;
+    const down = this.host.isKeyDown(key);
+    if (down === this.frozen) return;
+    this.frozen = down;
+    if (!down) {
+      // The sleeve was moved while frozen: wherever it is now stands for the
+      // cursor's row, so the cursor doesn't jump.
+      const cursor = this.host.getCursorPos();
+      this.tracker.setPosition(yToPosition(columnSpans(this.monitors, cursor.x), cursor.y));
+      this.fracX = 0;
+    }
+    diag(`freeze ${down ? "ON" : "OFF"}`);
     this.emitState();
   }
 
@@ -424,7 +465,7 @@ class TrollService {
   }
 
   private applyMotion(motion: SleeveMotion | null) {
-    if (!motion || !this.host) return;
+    if (!motion || !this.host || this.frozen) return;
     // Rotation moves the cursor relative to wherever it is (another mouse may
     // have moved it); sub-pixel remainders are carried over. With the scroll key
     // it scrolls instead; the slide keeps placing the cursor, so the absolute
@@ -460,6 +501,7 @@ class TrollService {
     // Never leave the keyboard on the auto-layer once the Troll stops.
     this.autoLayer.stop();
     this.scrollMode.reset();
+    this.frozen = false;
     this.activity = {};
   }
 

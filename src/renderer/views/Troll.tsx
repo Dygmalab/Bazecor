@@ -114,6 +114,8 @@ const Troll = ({ onConnect }: { onConnect: (device: Device) => Promise<void> }) 
   const setAutoLayer = (change: Partial<TrollState["autoLayer"]>) => ipcRenderer.invoke("troll-set-autolayer", change);
   const { scroll } = state;
   const setScroll = (change: Partial<TrollState["scroll"]>) => ipcRenderer.invoke("troll-set-scroll", change);
+  const { freeze } = state;
+  const setFreeze = (change: Partial<TrollState["freeze"]>) => ipcRenderer.invoke("troll-set-freeze", change);
   const now = Date.now();
   const step = state.calibrationStep && state.calibrationStep !== "done" ? STEP_TEXT[state.calibrationStep] : null;
 
@@ -437,7 +439,7 @@ const Troll = ({ onConnect }: { onConnect: (device: Device) => Promise<void> }) 
               value={scroll.key}
               onChange={e => setScroll({ key: e.target.value as TrollState["scroll"]["key"] })}
             >
-              {SCROLL_KEYS.map(key => (
+              {SCROLL_KEYS.filter(key => key !== freeze.key).map(key => (
                 <option key={key} value={key}>
                   {key}
                 </option>
@@ -472,6 +474,34 @@ const Troll = ({ onConnect }: { onConnect: (device: Device) => Promise<void> }) 
           {state.platform === "darwin" && !state.permissions?.accessibility && (
             <p className="text-sm text-red-200">Scrolling on macOS needs the Accessibility permission (section 1).</p>
           )}
+        </Section>
+      )}
+
+      {backendReady && (
+        <Section title="7. Freeze key">
+          <p className="text-sm text-gray-300 dark:text-gray-200">
+            Hold this key to keep the cursor still while you move or rotate the sleeve into a more comfortable spot; release it
+            and the cursor carries on from where it was. Put the key on your keyboard&apos;s mouse layer in the Layout Editor (in{" "}
+            <strong>F13+</strong>).
+          </p>
+          <label htmlFor="troll-freeze-key" className="flex items-center gap-3 text-sm">
+            Key
+            <select
+              id="troll-freeze-key"
+              className="rounded-md px-2 py-1 bg-gray-25 dark:bg-gray-600"
+              value={freeze.key}
+              onChange={e => setFreeze({ key: e.target.value as TrollState["freeze"]["key"] })}
+            >
+              {SCROLL_KEYS.filter(key => key !== scroll.key).map(key => (
+                <option key={key} value={key}>
+                  {key}
+                </option>
+              ))}
+            </select>
+            {state.freezeActive && (
+              <span className="rounded-md px-2 py-1 text-xs font-semibold bg-purple-200 text-gray-25">FROZEN</span>
+            )}
+          </label>
         </Section>
       )}
     </div>

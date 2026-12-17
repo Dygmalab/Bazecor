@@ -132,6 +132,12 @@ export class SleeveTracker {
     return this.span > 0 ? this.position / this.span : 0;
   }
 
+  /** Declares where the sleeve is now (0–1), dropping any motion not yet applied. */
+  setPosition(normalized: number) {
+    this.fusion.flush(Infinity);
+    this.position = Math.min(1, Math.max(0, normalized)) * this.span;
+  }
+
   /** Feeds one report. Returns motion when a fusion window closed. */
   feed(delta: SensorDelta): SleeveMotion | null {
     return this.apply(this.fusion.feed(delta));
