@@ -17,7 +17,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Octokit } from "@octokit/core";
-// import log from "electron-log/renderer";
+import log from "electron-log/renderer";
 import SemVer from "semver";
 import parse, { domToReact } from "html-react-parser";
 
@@ -96,8 +96,11 @@ const options = {
 export function VersionUpdateDialog(props: VersionUpdateProps) {
   const { open, onCancel, oldVersion, handleUpdate } = props;
   const [data, setData] = useState<Releases[]>(undefined);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    // Only when it is going to be read: GitHub allows few requests per hour
+    if (!open || data !== undefined) return;
     async function fetchData() {
       const releases: Releases[] = [];
       const octokit = new Octokit();
@@ -125,9 +128,13 @@ export function VersionUpdateDialog(props: VersionUpdateProps) {
       // log.info("Data from Dialog: ", releases, version, oldVersion, parsedData);
       setData(parsedData);
     }
-    fetchData();
+    setFailed(false);
+    fetchData().catch(error => {
+      log.warn("error when asking GitHub for the release notes", error);
+      setFailed(true);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [open]);
 
   return (
     <Dialog
@@ -142,9 +149,9 @@ export function VersionUpdateDialog(props: VersionUpdateProps) {
           <DialogTitle>{i18n.app.updateChanges.title}</DialogTitle>
         </DialogHeader>
         <div className="px-6 pb-6 mt-2">
-          {data === undefined ? (
-            <LogoLoader firmwareLoader />
-          ) : (
+          {failed && <p className="text-sm">{i18n.app.updateChanges.failed}</p>}
+          {!failed && data === undefined && <LogoLoader firmwareLoader />}
+          {data !== undefined && (
             <div
               className={`toggleButtonsInner flex flex-col items-center justify-start gap-1 p-[4px] rounded-regular border-[1px] border-solid border-gray-100/60 bg-white/30 dark:border-transparent dark:bg-gray-900/25 w-full [&_.button-config]:w-full [&_.button-config]:basis-full [&_.button-config]:text-left [&_.button-config.disabled]:opacity-25 [&_.button-config.disabled]:pointer-events-none"}`}
             >

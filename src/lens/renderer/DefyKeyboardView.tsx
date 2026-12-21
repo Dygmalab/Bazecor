@@ -1,9 +1,12 @@
 import React from "react";
 import type { DecodedKey, KeyboardModel } from "../shared/types";
-import { DEFY_KEYS, DEFY_SVG_W, DEFY_VIEW_Y, DEFY_VIEW_H } from "./geometry-defy";
+import { LENS_VIEW_BOX } from "../shared/constants";
+import { DEFY_KEYS } from "./geometry-defy";
 import { DEFY_THUMB_PATHS, DEFY_THUMB_ROTATION, DEFY_THUMB_CENTER } from "./defy-thumb-paths";
 import { decodeKey, superkeyIndex, layoutOverrides, symbolOverrides } from "./keycodes";
 import { keyLabel, fg, comboBadge, comboBadgeNearLabel, comboNumbersForLayer } from "./key-label";
+
+const VIEW = LENS_VIEW_BOX.Defy;
 
 interface Props {
   model: KeyboardModel;
@@ -103,7 +106,7 @@ export const DefyKeyboardView: React.FC<Props> = ({ model, activeLayer, layout, 
     <div className="keyboard-view">
       <svg
         xmlns="http://www.w3.org/2000/svg"
-        viewBox={`0 ${DEFY_VIEW_Y} ${DEFY_SVG_W} ${DEFY_VIEW_H}`}
+        viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.width} ${VIEW.height}`}
         style={{ width: "100%", display: "block" }}
       >
         <defs>
@@ -114,8 +117,8 @@ export const DefyKeyboardView: React.FC<Props> = ({ model, activeLayer, layout, 
         </defs>
         <g id="defy-keyshapes">{DEFY_KEYS.map(renderKey)}</g>
         <text
-          x={DEFY_SVG_W / 2}
-          y={DEFY_VIEW_Y + DEFY_VIEW_H - 12}
+          x={VIEW.x + VIEW.width / 2}
+          y={VIEW.y + VIEW.height - 12}
           textAnchor="middle"
           fontSize={13}
           fill="rgba(255,255,255,0.35)"

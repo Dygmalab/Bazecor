@@ -1,5 +1,6 @@
 import React from "react";
 import type { KeyboardModel } from "../shared/types";
+import { LENS_VIEW_BOX } from "../shared/constants";
 import { SONSEI_KEYS } from "./geometry-sonsei";
 import { DefyKeyboardView } from "./DefyKeyboardView";
 import { Raise2KeyboardView } from "./Raise2KeyboardView";
@@ -14,12 +15,8 @@ interface Props {
   layerNames?: string[];
 }
 
-const SVG_W = 1270;
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const SVG_H = 560; // full coordinate space (key positions reference this)
-const VIEW_Y = 50; // 27 px above topmost key corners (~y=77 after 10° rotation)
-const VIEW_H = 462; // bottom = 512, giving 10px below the innermost thumb key paths
-// (thumb arcs extend to ~y=503 after rotation — wider than the rect bounds)
+// Key positions reference a 1270x560 canvas; the overlay shows this part of it.
+const VIEW = LENS_VIEW_BOX.Sonsei;
 const FS = 13;
 const FSS = 11; // two-line keys (Super/name, Macro/name) — same size both lines
 
@@ -227,7 +224,7 @@ export const KeyboardView: React.FC<Props> = ({ model, activeLayer, layout, laye
     <div className="keyboard-view">
       <svg
         xmlns="http://www.w3.org/2000/svg"
-        viewBox={`0 ${VIEW_Y} ${SVG_W} ${VIEW_H}`}
+        viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.width} ${VIEW.height}`}
         style={{ width: "100%", display: "block" }}
       >
         <defs>
@@ -243,8 +240,8 @@ export const KeyboardView: React.FC<Props> = ({ model, activeLayer, layout, laye
           {rightKeys.map(renderKey)}
         </g>
         <text
-          x={SVG_W / 2}
-          y={VIEW_Y + VIEW_H - 12}
+          x={VIEW.x + VIEW.width / 2}
+          y={VIEW.y + VIEW.height - 12}
           textAnchor="middle"
           fontSize={13}
           fill="rgba(255,255,255,0.35)"

@@ -1,5 +1,6 @@
 import { dialog, powerMonitor, shell } from "electron";
 import log from "electron-log/main";
+import { isAppQuitting } from "../../main/managers/AppLifecycle";
 import type { KeyboardModel, LensSettings, LensState } from "../shared/types";
 import {
   OVERLAY_EVENT_TAP,
@@ -131,29 +132,79 @@ class OverlayController {
       const wantsShow = getLastOverlayShown();
       const showOnStart = wantsShow && this.currentModel !== null;
       this.pendingShow = wantsShow && !showOnStart;
-      createOverlayWindow(() => {
-        // Stays true even when the overlay starts hidden: this is the master
-        // switch for the Lens key gestures, and a hidden overlay must still be
-        // summonable with LENS TAP / HOLD.
-        this.overlayActive = true;
-        // reloadModel(false) above ran before this window existed, so its own
-        // applyAspectRatioFor() call was a no-op (getWin() was still null) —
-        // and createOverlayWindow()/applyOverlayMode() restore whatever bounds
-        // were persisted from the last session, which may predate this ratio
-        // lock entirely. Re-apply it now that the window is actually there.
-        applyAspectRatioFor(this.currentModel?.product);
-        if (this.currentModel) {
-          pushModel(this.currentModel);
-          pushActiveLayer(this.activeLayer);
-        }
-        pushState(this.getState());
-        broadcastSettings(getLensSettings());
-      }, showOnStart);
+      this.buildOverlayWindow(showOnStart);
     }
     this.checkMacosPermission();
     // Enabling Lens in the middle of a firmware update must not re-open the
     // keyboard; setFlashing(false) starts the listener once the flash is done.
     if (!this.flashing) this.hid.startWithRetry();
+  }
+
+  /** Creates the overlay window and hands the fresh renderer everything it needs
+   * to draw. Shared by enable() and the on-demand rebuild in overlayReadyFor(),
+   * so a window that comes back mid-session is wired up exactly like one created
+   * at enable time. */
+  private buildOverlayWindow(showOnStart: boolean): void {
+    createOverlayWindow(() => {
+      // Stays true even when the overlay starts hidden: this is the master
+      // switch for the Lens key gestures, and a hidden overlay must still be
+      // summonable with LENS TAP / HOLD.
+      this.overlayActive = true;
+      // reloadModel() may well have run before this window existed, so its own
+      // applyAspectRatioFor() call was a no-op (getWin() was still null) —
+      // and createOverlayWindow()/applyOverlayMode() restore whatever bounds
+      // were persisted from the last session, which may predate this ratio
+      // lock entirely. Re-apply it now that the window is actually there.
+      applyAspectRatioFor(this.currentModel?.product);
+      if (this.currentModel) {
+        pushModel(this.currentModel);
+        pushActiveLayer(this.activeLayer);
+      }
+      pushState(this.getState());
+      broadcastSettings(getLensSettings());
+    }, showOnStart);
+  }
+
+  /**
+   * Gate for every user-driven overlay gesture (Lens key TAP/HOLD, the tray
+   * item, Resize Mode). Returns true when the overlay window is live and the
+   * gesture can go ahead.
+   *
+   * The window can disappear from under us: nothing in Bazecor closes it
+   * (disable() destroys it, which emits no "close"), but the compositor can —
+   * on Wayland the overlay becomes focusable, and therefore closable, while
+   * Resize Mode is on. Every gesture used to just `return` when that happened,
+   * which left the Lens key AND the tray item doing nothing at all, with not one
+   * line in the log, until Lens was toggled off and on in Preferences. Rebuild
+   * the window instead, and say so in the log — a gesture that can't act must
+   * never again fail invisibly.
+   *
+   * A rebuild returns false because the window only reveals itself once it is
+   * ready to show: this press is spent bringing Lens back, and the next one
+   * resumes toggling normally.
+   *
+   * None of that applies once the app is quitting. The overlay is closed with
+   * the other windows well before will-quit stops the HID listener, so a Lens
+   * key press or a tray click can still land in between — and "the window is
+   * gone" is then the quit doing its job, not something to repair by opening a
+   * new BrowserWindow in the middle of it.
+   */
+  private overlayReadyFor(gesture: string): boolean {
+    if (isAppQuitting()) return false;
+    if (!this.enabled) {
+      log.verbose(`[Lens] ${gesture} ignored — Lens is turned off`);
+      return false;
+    }
+    if (overlayAlive()) return true;
+    log.warn(`[Lens] ${gesture}: the overlay window is gone — rebuilding it`);
+    // The user just asked for Lens, so bring it back on screen (deferring, as
+    // enable() does, when there is no model yet to draw).
+    const showOnStart = this.currentModel !== null;
+    this.pendingShow = !showOnStart;
+    this.overlayActive = true;
+    setLastOverlayShown(true);
+    this.buildOverlayWindow(showOnStart);
+    return false;
   }
 
   disable(): void {
@@ -336,13 +387,12 @@ class OverlayController {
     if (this.enabled && !this.flashing && this.hid.getActiveProduct() !== product) this.hid.rescan();
   }
 
-  /** Tray "Toggle Layer Lens". Deliberately the same behaviour as the Lens key's
-   * own TAP (onOverlayTapAction) — the two are the user's two ways of saying
-   * "show/hide it now" and must stay interchangeable. */
+  /** Tray "Toggle Layer Lens", and a relaunch with --toggle-lens (see
+   * main/index.ts). Deliberately the same behaviour as the Lens key's own TAP
+   * (onOverlayTapAction) — they are all the user saying "show/hide it now" and
+   * must stay interchangeable. */
   toggleOverlay(): void {
-    if (!this.enabled || !overlayAlive()) return;
-    this.clearLayerChangeHideTimer();
-    this.layerAutoShowActive = false;
+    if (!this.overlayReadyFor("Toggle")) return;
     // Toggle off what's actually on screen, not off `overlayActive`: the two
     // can legitimately differ (the overlay starts hidden when the user left it
     // hidden, and the Lens key's TAP hides it without touching overlayActive),
@@ -354,6 +404,36 @@ class OverlayController {
     // to kill LENS TAP / LENS HOLD until the tray showed it again — a hidden
     // overlay must stay summonable from the keyboard.
     this.overlayActive = true;
+    this.toggleUserVisible("Toggle");
+  }
+
+  /**
+   * The one "show/hide it now" decision, shared by the Lens key's TAP and the
+   * tray item. It toggles what is on screen, with one exception: an overlay
+   * that is up only because of the layer-change auto-show.
+   *
+   * That one Lens put there itself and will take away again on its own, so it
+   * isn't the user's "shown" to toggle off. The gesture claims it instead: it
+   * stays up, it is remembered as shown, and the auto-hide is called off.
+   *
+   * Without the exception a Lens key that lives on a layer can never turn Lens
+   * on. The layer change needed to reach the key shows the overlay first, the
+   * tap then finds it "visible" and hides it — and with "Show on layer change"
+   * on, hiding is all a tap can ever do.
+   */
+  private toggleUserVisible(gesture: string): void {
+    const autoShown = this.layerAutoShowActive && isOverlayVisible();
+    this.clearLayerChangeHideTimer();
+    this.layerAutoShowActive = false;
+    if (autoShown) {
+      log.verbose(`[Lens] ${gesture} → keeping the overlay the layer change put up`);
+      // Already on screen (or about to fade in), so there is nothing to show —
+      // going through setUserVisible(true) would restart the fade from zero.
+      setLastOverlayShown(true);
+      this.pendingShow = false;
+      return;
+    }
+    log.verbose(`[Lens] ${gesture} → toggling visibility (currently ${isOverlayVisible() ? "visible" : "hidden"})`);
     this.setUserVisible(!isOverlayVisible());
   }
 
@@ -383,7 +463,7 @@ class OverlayController {
    * stuck false while the window reappeared, silently breaking the overlay
    * key (its TAP/HOLD handlers all guard on overlayActive). */
   ensureVisible(): void {
-    if (!this.enabled || !overlayAlive()) return;
+    if (!this.overlayReadyFor("Resize Mode")) return;
     if (this.overlayActive && isOverlayVisible()) return;
     this.overlayActive = true;
     this.setUserVisible(true);
@@ -434,11 +514,11 @@ class OverlayController {
 
     this.hid.on("layer-change", ({ layer }) => {
       this.activeLayer = layer;
-      pushActiveLayer(layer);
       const defaultLayer = this.currentModel?.defaultLayer ?? 0;
       if (layer === defaultLayer) {
-        this.onLayerChangeRelease();
+        this.onLayerChangeRelease(layer);
       } else {
+        pushActiveLayer(layer);
         this.onLayerChangeAutoShow();
       }
     });
@@ -476,15 +556,20 @@ class OverlayController {
   // originates from the OVERLAY_KEY superkey (eventType-based) or a dedicated
   // OVERLAY_TAP / OVERLAY_HOLD key (its own packet type).
   private onOverlayTapAction(): void {
-    if (!this.overlayActive || !overlayAlive()) return;
-    this.clearLayerChangeHideTimer();
-    this.layerAutoShowActive = false;
-    log.verbose(`[Lens] TAP action → toggling visibility (currently ${isOverlayVisible() ? "visible" : "hidden"})`);
-    this.setUserVisible(!isOverlayVisible());
+    if (!this.overlayReadyFor("TAP")) return;
+    if (!this.overlayActive) {
+      log.verbose("[Lens] TAP ignored — overlay gestures are switched off");
+      return;
+    }
+    this.toggleUserVisible("TAP action");
   }
 
   private onOverlayHoldStart(): void {
-    if (!this.overlayActive || !overlayAlive()) return;
+    if (!this.overlayReadyFor("HOLD")) return;
+    if (!this.overlayActive) {
+      log.verbose("[Lens] HOLD ignored — overlay gestures are switched off");
+      return;
+    }
     if (isOverlayVisible()) {
       log.verbose("[Lens] HOLD start ignored (Lens already visible)");
       return;
@@ -578,11 +663,21 @@ class OverlayController {
   // whatever momentary layer-shift key caused the earlier change — hide right away
   // instead of waiting out the fallback timeout, but only if we're the ones who
   // showed it (don't clobber a window the user opened some other way).
-  private onLayerChangeRelease(): void {
+  private onLayerChangeRelease(layer: number): void {
     this.clearLayerChangeHideTimer();
-    if (!this.layerAutoShowActive) return;
+    if (!this.layerAutoShowActive) {
+      // Not ours to hide — up because the user asked for it, or not up at all —
+      // so it just follows the keyboard.
+      pushActiveLayer(layer);
+      return;
+    }
     this.layerAutoShowActive = false;
-    hideOverlay();
+    // The overlay is on its way out, showing the layer that was being held.
+    // It keeps that layer while it fades instead of being repainted with the
+    // one being returned to; hideOverlay() hands the renderer the new layer
+    // once nothing of it is visible.
+    log.verbose(`[Lens] Layer ${layer} held back until the overlay has faded out`);
+    hideOverlay(layer);
   }
 }
 

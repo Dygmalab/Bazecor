@@ -13,7 +13,14 @@ interface BatteryStatusSideProps {
   deviceType?: string;
 }
 
-const BatteryStatusSide: React.FC<BatteryStatusSideProps> = ({ side, batteryLevel, isSavingMode, batteryStatus, size, deviceType }) => {
+const BatteryStatusSide: React.FC<BatteryStatusSideProps> = ({
+  side,
+  batteryLevel,
+  isSavingMode,
+  batteryStatus,
+  size,
+  deviceType,
+}) => {
   const [loading, setLoading] = useState(true);
   const [sideFirstLetter, setSideFirstLetter] = useState("");
   const [sideStatus, setSideStatus] = useState("status--default");
@@ -57,6 +64,7 @@ const BatteryStatusSide: React.FC<BatteryStatusSideProps> = ({ side, batteryLeve
   if (loading) return null;
 
   const isSonsei = deviceType?.toLowerCase().includes("sonsei");
+  const isRaise2 = deviceType?.toLowerCase() === "raise2";
 
   if (isSonsei && side === "right") {
     return null;
@@ -67,7 +75,10 @@ const BatteryStatusSide: React.FC<BatteryStatusSideProps> = ({ side, batteryLeve
       <div
         className={`battery-indicator--item size--${size} ${size === "sm" ? "p-1 rounded-sm bg-gray-50 dark:bg-gray-800" : ""} item--${side} ${sideStatus} ${batteryStatus === 1 && !isSonsei ? "origin-center animate-pulse" : ""} ${isSavingMode && "status--saving"}`}
       >
-        <div className={`battery-item--container flex gap-2 items-center ${size === "sm" && isSonsei ? "justify-center" : ""}`} style={{ color: "var(--color-status)" }}>
+        <div
+          className={`battery-item--container flex gap-2 items-center ${size === "sm" && isSonsei ? "justify-center" : ""}`}
+          style={{ color: "var(--color-status)" }}
+        >
           {size === "sm" && !isSonsei ? (
             <div className="battery-indicator--side text-gray-400 text-[0.5rem] font-semibold uppercase">{sideFirstLetter}</div>
           ) : (
@@ -80,7 +91,11 @@ const BatteryStatusSide: React.FC<BatteryStatusSideProps> = ({ side, batteryLeve
             ""
           )}
           {size === "lg" && isSonsei ? <SonseiBatteryIndicator batteryLevel={batteryLevel} batteryStatus={batteryStatus} /> : ""}
-          {size === "lg" && !isSonsei ? <DefyBatteryIndicator side={side} batteryLevel={batteryLevel} batteryStatus={batteryStatus} /> : ""}
+          {size === "lg" && !isSonsei ? (
+            <DefyBatteryIndicator side={side} batteryLevel={batteryLevel} batteryStatus={batteryStatus} isRaise2={isRaise2} />
+          ) : (
+            ""
+          )}
         </div>
       </div>
     </div>

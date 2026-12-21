@@ -134,7 +134,7 @@ const FlashManager = setup({
         },
         onError: {
           target: "error",
-          actions: [assign({ error: (context, event) => event })],
+          actions: [assign({ error: ({ event }) => event.error })],
         },
       },
     },

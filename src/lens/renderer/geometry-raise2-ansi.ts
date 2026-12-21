@@ -138,8 +138,5 @@ export function buildRaise2Keys(tuples: typeof RAISE2_ANSI_TUPLES): Raise2Key[] 
 
 export const RAISE2_ANSI_KEYS: Raise2Key[] = buildRaise2Keys(RAISE2_ANSI_TUPLES);
 
-// SVG coordinate space / crop for the overlay (keys span y≈35..427, x≈84..1138,
-// within Keymap-ANSI's 1222-wide canvas).
-export const RAISE2_ANSI_SVG_W = 1222;
-export const RAISE2_ANSI_VIEW_Y = 15;
-export const RAISE2_ANSI_VIEW_H = 430;
+// The keys span y≈35..427, x≈84..1138 within Keymap-ANSI's 1222-wide canvas.
+// The part of it the overlay shows is LENS_VIEW_BOX.Raise2 in ../shared/constants.

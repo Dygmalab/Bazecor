@@ -108,6 +108,7 @@ const English = {
       title: "What's new?",
       close: "Close",
       accept: "Do not show again",
+      failed: "Couldn't load the release notes from GitHub. Please, try again later.",
     },
   },
   editor: {
@@ -444,8 +445,8 @@ const English = {
         transparent: "Transparent",
         playPause: "Play/Pause",
         stop: "Stop",
-        rewind: "Rewind",
-        forward: "Forward",
+        rewind: "Last Track",
+        forward: "Next Track",
         shuffle: "Shuffle",
         soundMore: "Sound More",
         soundLess: "Sound Less",
@@ -523,13 +524,6 @@ const English = {
       body2: "Please note that the updated macro codes won't work until you flash the new firmware",
       cancelButton: "Cancel",
       applyButton: "Update Macros",
-    },
-    oldNeuronModal: {
-      title: "New Neuron detected",
-      body: "A new Neuron was plugged in for the first time using this Bazecor installation",
-      body2: "Do you want to clone the names of your existing neuron or use empty names",
-      cancelButton: "Cancel",
-      applyButton: "Use existing names",
     },
     editMode: {
       title: "Edit mode",
@@ -722,7 +716,7 @@ const English = {
       overlapThresholdTip3:
         "Low values will mean that you'll trigger the hold function whenever pressing another key without releasing the previous one.",
       overlapThresholdTipDefault: "Default value: 80",
-      overlapThresholdsub: " - Percentage from 0 to 100",
+      overlapThresholdsub: " - Percentage from 1 to 100",
       holdTimeoutTip1: "This setting determines the amount of time it takes for the “hold” function to activate.",
       holdTimeoutTip2: "With a high value, it’ll take more time to activate the hold function.",
       holdTimeoutTip3: "With a low value, you might trigger the hold function if you linger on the key too much while typing.",
@@ -883,6 +877,9 @@ const English = {
       letsStart: "Let's start",
       versionUpdatedTitle: "Your firmware is up to date 🤙",
       versionOutdatedTitle: "New update is available",
+      firmwareListFailedTitle: "Couldn't get the firmware list",
+      firmwareListFailedText:
+        "GitHub didn't answer, or it got too many requests from your network. Retry in a while, or install a custom firmware from your computer.",
       calloutIntroText: "Updating your device firmware is how we implement new cool features and bug fixes.",
       calloutIntroText2:
         "Make sure your keyboard is connected directly to your computer using the original short Dygma cables; no hubs or KVMs, please 😊",
