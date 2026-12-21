@@ -784,8 +784,7 @@ const English = {
       wheelDelaysub: " - From 0 to 65,534 milliseconds",
       cursorSpeed: "Cursor speed",
       cursorSpeedTip:
-        "How fast the cursor moves while a mouse arrow is held. Holding a speed key picks Slow or Fast; with none held the cursor moves at Medium. The mark shows a speed that already feels fast on Windows; macOS moves the cursor less, so it needs higher values.",
-      fastOnWindows: "Fast on Windows",
+        "How fast the cursor moves while a mouse arrow is held. Holding a speed key picks Slow or Fast; with none held the cursor moves at Medium.",
       wheelSpeedModes: "Wheel speed",
       wheelSpeedModesTip:
         "How fast the wheel scrolls while a wheel key is held, for each speed key. Every press scrolls one notch right away.",

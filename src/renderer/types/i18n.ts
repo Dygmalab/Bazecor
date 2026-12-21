@@ -676,7 +676,6 @@ export interface KeyboardSettingsMouse {
   wheelDelaysub: string;
   cursorSpeed: string;
   cursorSpeedTip: string;
-  fastOnWindows: string;
   wheelSpeedModes: string;
   wheelSpeedModesTip: string;
   speedSlow: string;
