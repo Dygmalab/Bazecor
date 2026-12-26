@@ -10,6 +10,30 @@ import Hardware from "../../hardware";
 
 type SP = SerialPort;
 
+const openPort = (serialport: SP): Promise<void> =>
+  new Promise((resolve, reject) => {
+    serialport.open((error?: Error | null) => {
+      if (error) reject(error);
+      else resolve();
+    });
+  });
+
+const drainPort = (serialport: SP): Promise<void> =>
+  new Promise((resolve, reject) => {
+    serialport.drain((error?: Error | null) => {
+      if (error) reject(error);
+      else resolve();
+    });
+  });
+
+const closePort = (serialport: SP): Promise<void> =>
+  new Promise((resolve, reject) => {
+    serialport.close((error?: Error | null) => {
+      if (error) reject(error);
+      else resolve();
+    });
+  });
+
 const open = async (path: string) => {
   const serialport: SP = new SerialPort({
     path,
@@ -18,29 +42,31 @@ const open = async (path: string) => {
     endOnClose: true,
   });
   try {
-    await serialport.open((error: Error) => {
-      if (error) log.error("error when opening port: ", error);
-    });
+    await openPort(serialport);
   } catch (error) {
-    log.info("error when opening port", error);
+    log.error("error when opening port: ", error);
+    throw error;
   }
   return serialport;
 };
 
 const close = async (serialport: SP) => {
+  if (!serialport) return;
   try {
-    // destroy connection
-    await serialport.drain();
-    if (serialport) {
-      while (serialport.isOpen === true) {
-        log.info("Closing device port!!");
-        await serialport.close();
-        await serialport.removeAllListeners();
-        await serialport.destroy();
+    if (serialport.isOpen) {
+      try {
+        await drainPort(serialport);
+      } catch (drainError) {
+        log.info("catched error when draining", drainError);
       }
+      log.info("Closing device port!!");
+      await closePort(serialport);
     }
   } catch (error) {
     log.info("catched error when closing", error);
+  } finally {
+    serialport.removeAllListeners();
+    serialport.destroy();
   }
 };
 
@@ -77,36 +103,38 @@ const checkProperties = async (path: string): Promise<SerialProperties> => {
   log.info("receivedDevice: ", path);
 
   const serialport = await open(path);
-  const parser = serialport.pipe(new DelimiterParser({ delimiter: "\r\n" }));
+  try {
+    const parser = serialport.pipe(new DelimiterParser({ delimiter: "\r\n" }));
 
-  parser.on("data", (data: Buffer) => {
-    const utfData = data.toString("utf-8");
-    log.info("data:", utfData);
+    parser.on("data", (data: Buffer) => {
+      const utfData = data.toString("utf-8");
+      log.info("data:", utfData);
 
-    if (utfData === "." || utfData.endsWith(".")) {
-      const resolve = callbacks.shift();
+      if (utfData === "." || utfData.endsWith(".")) {
+        const resolve = callbacks.shift();
 
-      if (resolve) {
-        resolve(result.trim());
+        if (resolve) {
+          resolve(result.trim());
+        }
+        result = "";
+      } else if (result.length === 0) {
+        result = utfData;
+      } else {
+        result += `\r\n${utfData}`;
       }
-      result = "";
-    } else if (result.length === 0) {
-      result = utfData;
-    } else {
-      result += `\r\n${utfData}`;
-    }
-  });
+    });
 
-  const wless = await rawCommand("hardware.wireless", serialport);
-  const lay = await rawCommand("hardware.layout", serialport);
-  const chipId = await rawCommand("hardware.chip_id", serialport);
+    const wless = await rawCommand("hardware.wireless", serialport);
+    const lay = await rawCommand("hardware.layout", serialport);
+    const chipId = await rawCommand("hardware.chip_id", serialport);
 
-  log.info("data when received", wless, lay, chipId);
+    log.info("data when received", wless, lay, chipId);
 
-  await close(serialport);
-  callbacks = [];
-
-  return { wireless: wless.includes("true"), layout: lay.includes("ISO") ? "ISO" : "ANSI", chipId };
+    return { wireless: wless.includes("true"), layout: lay.includes("ISO") ? "ISO" : "ANSI", chipId };
+  } finally {
+    callbacks = [];
+    await close(serialport);
+  }
 };
 
 interface ExtendedPort extends PortInfo {
@@ -259,4 +287,15 @@ const connect: ConnectType = async device => {
 
 const isSerialType = (device: any): device is any => "path" in device;
 
-export { find, ExtendedPort, enumerate, ConnectType, connect, DeviceType, SerialProperties, checkProperties, isSerialType };
+export {
+  find,
+  ExtendedPort,
+  enumerate,
+  ConnectType,
+  connect,
+  close,
+  DeviceType,
+  SerialProperties,
+  checkProperties,
+  isSerialType,
+};

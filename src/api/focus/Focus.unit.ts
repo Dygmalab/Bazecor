@@ -92,6 +92,9 @@ describe("Focus", () => {
       vi.mocked(SerialPort).prototype.open = (openCallback?: ErrorCallback): void => {
         openCallback(null);
       };
+      vi.mocked(SerialPort).prototype.close = vi.fn().mockImplementation((closeCallback?: ErrorCallback) => {
+        if (closeCallback) closeCallback(null);
+      });
       vi.mocked(SerialPort).prototype.pipe = <T extends NodeJS.WritableStream>(
         destination: T,
         _?: {
@@ -196,16 +199,25 @@ describe("Focus", () => {
       const value = await Focus.getInstance().open("Defy-Wired", deviceToFind);
       expect(value).not.toBeUndefined();
 
-      expect(vi.mocked(SerialPort).prototype.close).toHaveBeenCalledTimes(0);
+      let localIsOpen = true;
+      Object.defineProperty(value, "isOpen", {
+        get: () => localIsOpen,
+        set: v => {
+          localIsOpen = v;
+        },
+        configurable: true,
+      });
+
+      const closeSpy = vi.spyOn(value, "close").mockImplementationOnce((cb?: ErrorCallback) => {
+        localIsOpen = false;
+        if (cb) cb(null);
+      });
+
+      expect(closeSpy).toHaveBeenCalledTimes(0);
 
       const value2 = await Focus.getInstance().open("Defy-Wired", deviceToFind);
       expect(value2).not.toBeUndefined();
-
-      // NOTE: This assertion would fail (expecting 1) because of a bug in Focus.ts.
-      // Focus.ts checks `this._port.isOpen === false` before calling `close()`,
-      // meaning it will NEVER close an already open port when opening a new one.
-      // Therefore, the close mock is called 0 times instead of 1.
-      expect(vi.mocked(SerialPort).prototype.close).toHaveBeenCalledTimes(0);
+      expect(closeSpy).toHaveBeenCalledTimes(1);
     });
 
     it("should determine supported commands", async () => {
@@ -413,48 +425,60 @@ describe("Focus", () => {
     it("should handle errors gracefully when closing the port", async () => {
       const focus = Focus.getInstance();
       await focus.open("Defy-Wired", deviceToFind);
-      
-      // Mock isOpen with a mutable state to avoid any infinite loop
+
       let localIsOpen = true;
       Object.defineProperty(focus._port, "isOpen", {
         get: () => localIsOpen,
-        set: (v) => { localIsOpen = v; },
+        set: v => {
+          localIsOpen = v;
+        },
         configurable: true,
       });
 
-      // Spy on port close and make it reject with an error, and set localIsOpen to false
-      const closeSpy = vi.spyOn(focus._port, "close").mockImplementationOnce(() => {
+      const removeAllListenersSpy = vi.spyOn(focus._port, "removeAllListeners");
+      const destroySpy = vi.spyOn(focus._port, "destroy");
+      const closeSpy = vi.spyOn(focus._port, "close").mockImplementationOnce((cb?: ErrorCallback) => {
         localIsOpen = false;
-        return Promise.reject(new Error("Close failed"));
+        if (cb) cb(new Error("Close failed"));
       });
 
       await focus.close();
       expect(log.error).toHaveBeenCalledWith("error when closing", new Error("Close failed"));
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+      expect(removeAllListenersSpy).toHaveBeenCalledTimes(1);
+      expect(destroySpy).toHaveBeenCalledTimes(1);
+      expect(focus.closed).toBe(true);
       closeSpy.mockRestore();
+      removeAllListenersSpy.mockRestore();
+      destroySpy.mockRestore();
     });
 
-    it("should call close, removeAllListeners, and destroy on successful port close", async () => {
+    it("should call close exactly once, removeAllListeners, and destroy on successful async port close", async () => {
       const focus = Focus.getInstance();
       await focus.open("Defy-Wired", deviceToFind);
 
       let localIsOpen = true;
       Object.defineProperty(focus._port, "isOpen", {
         get: () => localIsOpen,
-        set: (v) => { localIsOpen = v; },
+        set: v => {
+          localIsOpen = v;
+        },
         configurable: true,
       });
 
       const removeAllListenersSpy = vi.spyOn(focus._port, "removeAllListeners");
       const destroySpy = vi.spyOn(focus._port, "destroy");
-      const closeSpy = vi.spyOn(focus._port, "close").mockImplementationOnce(() => {
-        localIsOpen = false;
-        return Promise.resolve();
+      const closeSpy = vi.spyOn(focus._port, "close").mockImplementationOnce((cb?: ErrorCallback) => {
+        setTimeout(() => {
+          localIsOpen = false;
+          if (cb) cb(null);
+        }, 10);
       });
 
       await focus.close();
-      expect(closeSpy).toHaveBeenCalled();
-      expect(removeAllListenersSpy).toHaveBeenCalled();
-      expect(destroySpy).toHaveBeenCalled();
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+      expect(removeAllListenersSpy).toHaveBeenCalledTimes(1);
+      expect(destroySpy).toHaveBeenCalledTimes(1);
       expect(focus.closed).toBe(true);
 
       closeSpy.mockRestore();

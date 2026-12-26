@@ -31,6 +31,14 @@ type AnyFunction = (...args: unknown[]) => unknown;
 
 type CommandOverrides = Record<string, AnyFunction | { focus: AnyFunction; [k: string]: AnyFunction }>;
 
+const closePort = (port: SerialPort): Promise<void> =>
+  new Promise((resolve, reject) => {
+    port.close((err?: Error | null) => {
+      if (err) reject(err);
+      else resolve();
+    });
+  });
+
 export class Focus {
   private static instance: Focus;
 
@@ -90,7 +98,7 @@ export class Focus {
   parser: DelimiterParser;
 
   async open(path: string, info: DygmaDeviceType): Promise<SerialPort> {
-    if (this._port !== undefined && this._port.isOpen === false) {
+    if (this._port !== undefined) {
       await this.close();
     }
 
@@ -99,9 +107,12 @@ export class Focus {
         const testingDevices = await this.listSerialPorts();
         log.info(testingDevices);
         this._port = this.createSerialPort({ path, baudRate: 115200, autoOpen: false, endOnClose: true });
-        await this._port.open((err: Error) => {
-          if (err) log.error("error when opening port: ", err);
-          else log.info("connected");
+        await new Promise<void>(resolve => {
+          this._port.open((err?: Error | null) => {
+            if (err) log.error("error when opening port: ", err);
+            else log.info("connected");
+            resolve();
+          });
         });
       } else {
         throw Error("device not a string or object!");
@@ -154,7 +165,11 @@ export class Focus {
       // Setup error port alert
       this._port.on("error", async (err: Error) => {
         log.error(`Error on SerialPort: ${err}`);
-        await this._port.close();
+        try {
+          if (this._port) await closePort(this._port);
+        } catch (closeErr) {
+          log.error("error when closing", closeErr);
+        }
       });
     }
     this.closed = false;
@@ -169,25 +184,26 @@ export class Focus {
   }
 
   async close() {
-    let result;
-    try {
-      if (this._port) {
-        while (this._port.isOpen === true) {
+    const port = this._port;
+    if (port) {
+      try {
+        if (port.isOpen) {
           log.info("Closing device port!!");
-          result = await this._port.close();
-          await this._port.removeAllListeners();
-          await this._port.destroy();
+          await closePort(port);
         }
+      } catch (error) {
+        log.error("error when closing", error);
+      } finally {
+        port.removeAllListeners();
+        port.destroy();
         delete this._port;
         this.closed = true;
-        await delay(200);
       }
-    } catch (error) {
-      log.error("error when closing", error);
+      await delay(200);
     }
 
     this.clearContext();
-    return result;
+    return undefined;
   }
 
   async isDeviceSupported(device: { device: { isDeviceSupported?: (device: unknown) => Promise<boolean> } }) {
