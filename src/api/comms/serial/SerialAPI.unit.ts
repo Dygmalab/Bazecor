@@ -3,13 +3,7 @@ import log from "electron-log/renderer";
 import { SerialPort } from "serialport";
 import { ErrorCallback } from "@serialport/stream";
 import { PortInfo } from "@serialport/bindings-cpp";
-import {
-  find,
-  enumerate,
-  connect,
-  isSerialType,
-  checkProperties,
-} from "./SerialAPI";
+import { find, enumerate, connect, close, isSerialType, checkProperties } from "./SerialAPI";
 
 // Mock serialport
 vi.mock("serialport");
@@ -80,14 +74,17 @@ describe("SerialAPI", () => {
       return destination;
     };
 
-    vi.mocked(SerialPort).prototype.drain = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(SerialPort).prototype.drain = vi.fn().mockImplementation((cb?: ErrorCallback) => {
+      if (cb) cb(null);
+    });
+
+    vi.mocked(SerialPort).prototype.removeAllListeners = vi.fn().mockReturnThis();
 
     vi.mocked(SerialPort).prototype.destroy = vi.fn().mockResolvedValue(undefined);
 
-    vi.mocked(SerialPort).prototype.close = vi.fn().mockImplementation((cb?: any) => {
+    vi.mocked(SerialPort).prototype.close = vi.fn().mockImplementation((cb?: ErrorCallback) => {
       portOpen = false;
       if (cb) cb(null);
-      return Promise.resolve();
     });
 
     Object.defineProperty(SerialPort.prototype, "isOpen", {
@@ -145,38 +142,46 @@ describe("SerialAPI", () => {
       expect(port.isOpen).toBe(true);
     });
 
-    it("should still return the port even if the open callback receives an error (problematic behavior)", async () => {
-      // NOTE: This shows a bug in SerialAPI's open() where callback errors are only logged,
-      // but do not prevent the function from successfully returning the port object.
+    it("should reject and log an error when the open callback receives an error", async () => {
       vi.mocked(SerialPort).prototype.open = (openCallback?: ErrorCallback): void => {
         if (openCallback) openCallback(new Error("Cannot open port"));
       };
 
-      const port = await connect({ path: "mock-path" } as any);
-      expect(port).toBeDefined();
+      await expect(connect({ path: "mock-path" } as any)).rejects.toThrow("Cannot open port");
       expect(log.error).toHaveBeenCalledWith("error when opening port: ", new Error("Cannot open port"));
     });
   });
 
   describe("close", () => {
-    it("should fail to close and destroy the port if drain() rejects (problematic behavior)", async () => {
-      // NOTE: If drain() rejects, the exception is caught, and execution of the rest of the close()
-      // method (which actually closes and destroys the port) is skipped.
-      vi.mocked(SerialPort).prototype.drain = vi.fn().mockRejectedValue(new Error("drain error"));
+    it("should still close, remove listeners, and destroy the port when drain() reports an error", async () => {
+      vi.mocked(SerialPort).prototype.drain = vi.fn().mockImplementation((cb?: ErrorCallback) => {
+        if (cb) cb(new Error("drain error"));
+      });
 
       const port = new SerialPort({ path: "mock-path", baudRate: 115200, autoOpen: false });
+      await close(port);
 
-      // Import the close module method dynamically or obtain it
-      const serialApiModule = await import("./SerialAPI");
-      const closeMethod = (serialApiModule as any).close;
+      expect(vi.mocked(SerialPort).prototype.close).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(SerialPort).prototype.removeAllListeners).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(SerialPort).prototype.destroy).toHaveBeenCalledTimes(1);
+      expect(port.isOpen).toBe(false);
+    });
 
-      if (closeMethod) {
-        await closeMethod(port);
+    it("should call close exactly once while waiting for an async close callback", async () => {
+      vi.mocked(SerialPort).prototype.close = vi.fn().mockImplementation((cb?: ErrorCallback) => {
+        setTimeout(() => {
+          portOpen = false;
+          if (cb) cb(null);
+        }, 10);
+      });
 
-        // Verify close and destroy were never called
-        expect(vi.mocked(SerialPort).prototype.close).not.toHaveBeenCalled();
-        expect(port.isOpen).toBe(true); // Remains open due to skipped loop
-      }
+      const port = new SerialPort({ path: "mock-path", baudRate: 115200, autoOpen: false });
+      await close(port);
+
+      expect(vi.mocked(SerialPort).prototype.close).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(SerialPort).prototype.removeAllListeners).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(SerialPort).prototype.destroy).toHaveBeenCalledTimes(1);
+      expect(port.isOpen).toBe(false);
     });
   });
 
@@ -190,10 +195,7 @@ describe("SerialAPI", () => {
       });
     });
 
-    it("should leak the connection when a command times out (problematic behavior)", async () => {
-      // NOTE: checkProperties() doesn't wrap its async rawCommand execution in try/finally.
-      // Therefore, if any of the hardware checks times out, the method rejects and close() is never called,
-      // leaking the serial port connection.
+    it("should close the connection when a command times out", async () => {
       vi.useFakeTimers();
 
       // Write mock does not emit response data
@@ -209,8 +211,8 @@ describe("SerialAPI", () => {
 
       await expectPromise;
 
-      // Verify that close was never called on the port
-      expect(closeSpy).not.toHaveBeenCalled();
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+      expect(portOpen).toBe(false);
 
       vi.useRealTimers();
     });
