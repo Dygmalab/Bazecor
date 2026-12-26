@@ -41,7 +41,5 @@ const RAISE2_ISO_TUPLES: typeof RAISE2_ANSI_TUPLES = [
 
 export const RAISE2_ISO_KEYS: Raise2Key[] = buildRaise2Keys(RAISE2_ISO_TUPLES);
 
-// Same canvas as ANSI (Keymap-ISO.jsx uses the identical 1222x430 viewBox).
-export const RAISE2_ISO_SVG_W = 1222;
-export const RAISE2_ISO_VIEW_Y = 15;
-export const RAISE2_ISO_VIEW_H = 430;
+// Same canvas as ANSI (Keymap-ISO.jsx uses the identical 1222x430 viewBox), so
+// the overlay shows the same part of it: LENS_VIEW_BOX.Raise2.

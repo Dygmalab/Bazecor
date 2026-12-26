@@ -1,5 +1,6 @@
 import React from "react";
-import type { DecodedKey, FunctionIconName } from "../shared/types";
+import type { DecodedKey, FunctionIconName, LensCombo } from "../shared/types";
+import { COMBO_LAYER_ANY } from "../shared/types";
 
 /* Shared key-face text rendering for every Lens keyboard view (Sonsei, Defy,
  * Raise2). Draws the decoded label — primary line, optional second line
@@ -179,13 +180,38 @@ function combineMods(mods: string[]): string {
     .join("+");
 }
 
-function lum(r: number, g: number, b: number) {
-  return 0.299 * r + 0.587 * g + 0.114 * b;
+const DARK_TEXT = "#111";
+const LIGHT_TEXT = "#fff";
+// Relative luminance of DARK_TEXT / LIGHT_TEXT
+const DARK_TEXT_LUMINANCE = 0.0056;
+const LIGHT_TEXT_LUMINANCE = 1;
+// The key face is covered by the white lens-key-sheen gradient (fillOpacity 0.45, about 0.3 where the
+// label sits), so the text actually sits on a lighter color than the LED one
+const SHEEN_ALPHA = 0.3;
+
+function channelToLinear(c: number) {
+  const s = c / 255;
+  return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
 }
 
-/** Foreground (text) color with enough contrast against the key's LED color. */
+/** WCAG relative luminance */
+function relativeLuminance(r: number, g: number, b: number) {
+  return 0.2126 * channelToLinear(r) + 0.7152 * channelToLinear(g) + 0.0722 * channelToLinear(b);
+}
+
+function contrastRatio(l1: number, l2: number) {
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+/**
+ * Foreground (text) color with enough contrast against the key's LED color: whichever of dark/light
+ * text has the higher WCAG contrast against the face as drawn. A plain brightness threshold put light
+ * text on saturated mid-tones (red, blue, magenta), where it is barely readable.
+ */
 export function fg(r: number, g: number, b: number): string {
-  return lum(r, g, b) > 128 ? "#111" : "#eee";
+  const [faceR, faceG, faceB] = [r, g, b].map(c => c + (255 - c) * SHEEN_ALPHA);
+  const face = relativeLuminance(faceR, faceG, faceB);
+  return contrastRatio(face, DARK_TEXT_LUMINANCE) >= contrastRatio(face, LIGHT_TEXT_LUMINANCE) ? DARK_TEXT : LIGHT_TEXT;
 }
 
 /** Shrink a line's font so Bazecor's longer labels ("BACKSPACE", "PAGE DOWN")
@@ -433,4 +459,72 @@ export function keyLabel(
 
   if (!rotation) return content;
   return <g transform={`rotate(${rotation},${cx},${cy})`}>{content}</g>;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Combo membership                                                          */
+/* ------------------------------------------------------------------------ */
+
+const COMBO_BADGE_H = 12;
+const COMBO_BADGE_FS = 8;
+
+/**
+ * Key offset -> combo badge text for the combos that apply on `layer`: "C1",
+ * or "C1 C4" for a key in several combos. Each combo works on its own layer
+ * only (old backups excepted, see COMBO_LAYER_ANY).
+ */
+export function comboNumbersForLayer(combos: LensCombo[] | undefined, layer: number): Map<number, string> {
+  const numbers = new Map<number, number[]>();
+  (combos ?? []).forEach((combo, index) => {
+    if (combo.layer !== COMBO_LAYER_ANY && combo.layer !== layer) return;
+    combo.positions.forEach(position => numbers.set(position, (numbers.get(position) ?? []).concat([index + 1])));
+  });
+  const out = new Map<number, string>();
+  numbers.forEach((list, position) => out.set(position, list.map(n => `C${n}`).join(" ")));
+  return out;
+}
+
+/**
+ * The "C<n>" chip Bazecor's Layout Editor draws on a key that belongs to a
+ * combo (see src/renderer/modules/KeyboardCanvas/comboBadges.ts), with its
+ * top-right corner at (right, top). `text` comes from comboNumbersForLayer.
+ */
+export function comboBadge(text: string, right: number, top: number, transform?: string): JSX.Element {
+  const w = 6 + text.length * 5;
+  return (
+    <g transform={transform} pointerEvents="none">
+      <rect
+        x={right - w}
+        y={top}
+        width={w}
+        height={COMBO_BADGE_H}
+        rx={3}
+        fill="#6b46f5"
+        stroke="rgba(0,0,0,0.35)"
+        strokeWidth={1}
+      />
+      <text
+        x={right - w / 2}
+        y={top + COMBO_BADGE_H / 2 + 0.5}
+        textAnchor="middle"
+        dominantBaseline="middle"
+        fontSize={COMBO_BADGE_FS}
+        fontWeight="700"
+        fontFamily="system-ui,-apple-system,sans-serif"
+        fill="#fff"
+      >
+        {text}
+      </text>
+    </g>
+  );
+}
+
+/**
+ * Badge for a key drawn as a silhouette (thumb wings, ISO Enter), whose
+ * bounding-box corner can fall outside the shape. Anchored to the label
+ * centre instead and turned with it, so it always sits on the key face.
+ */
+export function comboBadgeNearLabel(text: string, cx: number, cy: number, rotation = 0): JSX.Element {
+  const transform = rotation ? `rotate(${rotation},${cx},${cy})` : undefined;
+  return comboBadge(text, cx + 22, cy - 22, transform);
 }

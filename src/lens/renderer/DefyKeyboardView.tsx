@@ -1,9 +1,12 @@
 import React from "react";
 import type { DecodedKey, KeyboardModel } from "../shared/types";
-import { DEFY_KEYS, DEFY_SVG_W, DEFY_VIEW_Y, DEFY_VIEW_H } from "./geometry-defy";
+import { LENS_VIEW_BOX } from "../shared/constants";
+import { DEFY_KEYS } from "./geometry-defy";
 import { DEFY_THUMB_PATHS, DEFY_THUMB_ROTATION, DEFY_THUMB_CENTER } from "./defy-thumb-paths";
-import { decodeKey, superkeyIndex, layoutOverrides, shiftOverrides } from "./keycodes";
-import { keyLabel, fg } from "./key-label";
+import { decodeKey, superkeyIndex, layoutOverrides, symbolOverrides } from "./keycodes";
+import { keyLabel, fg, comboBadge, comboBadgeNearLabel, comboNumbersForLayer } from "./key-label";
+
+const VIEW = LENS_VIEW_BOX.Defy;
 
 interface Props {
   model: KeyboardModel;
@@ -22,13 +25,14 @@ interface Props {
  */
 export const DefyKeyboardView: React.FC<Props> = ({ model, activeLayer, layout, layerNames }) => {
   const overrides = layoutOverrides(layout);
-  const shiftSymbols = shiftOverrides(layout);
+  const symbols = symbolOverrides(layout);
   const layer = Math.min(activeLayer, model.keymap.length - 1);
   const keymapLayer = model.keymap[layer] ?? [];
   const colormapLayer = model.colormap[layer] ?? [];
   const { palette } = model;
   const names = model.layerNames?.length ? model.layerNames : (layerNames ?? []);
   const macroNames = model.macroNames ?? [];
+  const comboNumbers = comboNumbersForLayer(model.combos, layer);
 
   function getColor(ledIndex: number) {
     const pi = colormapLayer[ledIndex] ?? 0;
@@ -43,13 +47,14 @@ export const DefyKeyboardView: React.FC<Props> = ({ model, activeLayer, layout, 
       const name = model.superkeyNames?.[sk] || `SK${sk + 1}`;
       return { primary: "SUPER", subtitle: name, hold: "" };
     }
-    return decodeKey(code, overrides, names, macroNames, shiftSymbols);
+    return decodeKey(code, overrides, names, macroNames, symbols);
   }
 
   function renderKey(key: (typeof DEFY_KEYS)[0]) {
     const color = getColor(key.ledIndex);
     const label = getLabel(key.index);
     const fgColor = fg(color.r, color.g, color.b);
+    const comboNumber = comboNumbers.get(key.index);
     const { x, y, w, h } = key;
 
     // Thumb keys: draw the editor silhouette (outer bezel + inset color face) in a
@@ -74,6 +79,7 @@ export const DefyKeyboardView: React.FC<Props> = ({ model, activeLayer, layout, 
             <path d={thumb.inner} fill="url(#lens-key-sheen)" fillOpacity="0.45" />
           </g>
           {keyLabel(lcx, lcy, 0, h, label, fgColor, rotation)}
+          {comboNumber !== undefined && comboBadgeNearLabel(comboNumber, lcx, lcy, rotation)}
         </g>
       );
     }
@@ -89,6 +95,7 @@ export const DefyKeyboardView: React.FC<Props> = ({ model, activeLayer, layout, 
         <rect x={x + 4} y={y} width={w - 8} height={h - 8} rx={4} fill={color.css} />
         <rect x={x + 4} y={y} width={w - 8} height={h - 8} rx={4} fill="url(#lens-key-sheen)" fillOpacity="0.45" />
         {keyLabel(cx, cy, y, h, label, fgColor)}
+        {comboNumber !== undefined && comboBadge(comboNumber, x + w - 1, y - 3)}
       </g>
     );
   }
@@ -99,7 +106,7 @@ export const DefyKeyboardView: React.FC<Props> = ({ model, activeLayer, layout, 
     <div className="keyboard-view">
       <svg
         xmlns="http://www.w3.org/2000/svg"
-        viewBox={`0 ${DEFY_VIEW_Y} ${DEFY_SVG_W} ${DEFY_VIEW_H}`}
+        viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.width} ${VIEW.height}`}
         style={{ width: "100%", display: "block" }}
       >
         <defs>
@@ -110,8 +117,8 @@ export const DefyKeyboardView: React.FC<Props> = ({ model, activeLayer, layout, 
         </defs>
         <g id="defy-keyshapes">{DEFY_KEYS.map(renderKey)}</g>
         <text
-          x={DEFY_SVG_W / 2}
-          y={DEFY_VIEW_Y + DEFY_VIEW_H - 12}
+          x={VIEW.x + VIEW.width / 2}
+          y={VIEW.y + VIEW.height - 12}
           textAnchor="middle"
           fontSize={13}
           fill="rgba(255,255,255,0.35)"

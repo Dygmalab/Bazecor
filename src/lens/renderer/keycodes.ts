@@ -1,4 +1,5 @@
 import type { DecodedKey, FunctionIconName } from "../shared/types";
+import type { SymbolOverrides } from "./layouts";
 
 /* Firmware keycode → display label decoding for the Lens overlay.
  *
@@ -175,6 +176,9 @@ const TWO_LINE: Record<number, [string, string]> = {
   54112: ["LENS", "SK-LENS"],
   54113: ["LENS", "TAP"],
   54114: ["LENS", "HOLD"],
+
+  // CapsWord (db/autoshift.ts)
+  54371: ["CAPS", "WORD"],
 };
 
 const ONE_SHOT_MOD: Record<number, string> = {
@@ -210,7 +214,8 @@ const FUNCTION: Record<number, FunctionIconName> = {
   20866: "sleep",
 };
 
-export { layoutOverrides, shiftOverrides } from "./layouts";
+export { layoutOverrides, symbolOverrides } from "./layouts";
+export type { SymbolOverrides } from "./layouts";
 
 // Layer key codes — verified against Bazecor src/api/keymap/db/layerswitch.tsx
 const LAYER_LOCK_MIN = 17408; // LockLayerTable  layer 1-10
@@ -259,6 +264,11 @@ const MACRO_MAX = 53979;
 const SUPERKEY_MIN = 53980; // 53980 + index (128 superkeys)
 const SUPERKEY_MAX = 54107;
 
+// Autoshift — src/hw/autoshift.ts: 54115 + base HID keycode. Bazecor's DB tags
+// these "SHIFT" over the base key's own label.
+const AUTOSHIFT_MIN = 54115;
+const AUTOSHIFT_MAX = 54370;
+
 /* eslint-disable no-bitwise -- decoding firmware keycodes is inherently bit-mask work */
 // Modifier flag bits per Bazecor's withModifiers() offsets (db/utils.ts):
 // Control +256, Alt +512, AltGr +1024, Shift +2048, OS +4096.
@@ -279,9 +289,9 @@ export function superkeyIndex(code: number): number | null {
 
 /** Tap-label for a plain HID code inside a compound key (dual-use, key+modifier). */
 function baseLabelFor(code: number, layout: Record<number, string>): string {
-  if (layout[code]) return layout[code];
-  if (BASE[code] !== undefined) return BASE[code];
   const twoLine = TWO_LINE[code];
+  if (layout[code]) return twoLine ? `${twoLine[0]} ${layout[code]}` : layout[code];
+  if (BASE[code] !== undefined) return BASE[code];
   if (twoLine) return twoLine[1] ? `${twoLine[0]} ${twoLine[1]}` : twoLine[0];
   return "";
 }
@@ -337,13 +347,18 @@ export function decodeKey(
   layout: Record<number, string> = {},
   layerNames: string[] = [],
   macroNames: string[] = [],
-  shiftSymbols: Record<number, string> | null = null,
+  symbols: SymbolOverrides = {},
 ): DecodedKey {
-  if (code === 0) return { primary: "NO", subtitle: "KEY", hold: "" };
+  // NO KEY does nothing, so it is drawn as an empty key, as in Bazecor.
+  if (code === 0) return { primary: "", hold: "" };
   if (code === 1 || code === 65535) return { primary: "TRANS", hold: "" };
-  if (layout[code]) return { primary: layout[code], hold: "" };
-  if (BASE[code] !== undefined) return { primary: BASE[code], hold: "" };
   const twoLine = TWO_LINE[code];
+  if (layout[code]) {
+    // A language relabelling a key Bazecor tags (de-DE's numpad decimal is
+    // "Num" over ",") keeps the tag and swaps only the label under it.
+    return twoLine ? { primary: twoLine[0], subtitle: layout[code], hold: "" } : { primary: layout[code], hold: "" };
+  }
+  if (BASE[code] !== undefined) return { primary: BASE[code], hold: "" };
   if (twoLine) return twoLine[1] ? { primary: twoLine[0], subtitle: twoLine[1], hold: "" } : { primary: twoLine[0], hold: "" };
   if (ONE_SHOT_MOD[code]) return { primary: ONE_SHOT_MOD[code], hold: "1shot" };
   if (FUNCTION[code]) return { primary: "", hold: "", icon: FUNCTION[code] };
@@ -355,6 +370,11 @@ export function decodeKey(
   if (dualMod) return dualMod;
 
   if (code >= SUPERKEY_MIN && code <= SUPERKEY_MAX) return { primary: `SK${code - SUPERKEY_MIN + 1}`, hold: "" };
+
+  if (code >= AUTOSHIFT_MIN && code <= AUTOSHIFT_MAX) {
+    const base = baseLabelFor(code - AUTOSHIFT_MIN, layout);
+    return { primary: "SHIFT", subtitle: base || `#${code - AUTOSHIFT_MIN}`, hold: "" };
+  }
 
   if (code >= MACRO_MIN && code <= MACRO_MAX) {
     const idx = code - MACRO_MIN;
@@ -372,15 +392,11 @@ export function decodeKey(
   const modFlags = (code >> 8) & 0xff;
   const baseCode = code & 0xff;
   if (modFlags !== 0) {
-    // Shift alone on a symbol-row key produces a specific character — show
-    // that character, not the unshifted key + a "S" chip (see shiftOverrides
-    // in layouts.ts for why this is scoped to plain Shift only, not Ctrl/Alt/
-    // AltGr/OS combos, which really are shortcuts and should keep showing the
-    // chip — and why it's null instead of guessing on layouts with no
-    // transcribed shift table yet).
-    if (modFlags === 0x08 && shiftSymbols?.[baseCode]) {
-      return { primary: shiftSymbols[baseCode], hold: "" };
-    }
+    // A combo the layout gives a real character to (Shift+2 → '"' on es-ES,
+    // AltGr+E → "€") shows that character bare, as Bazecor's key picker does —
+    // see symbolOverrides in layouts.ts. Every other combo really is a
+    // shortcut, and keeps the base key + modifier chips.
+    if (symbols[code]) return { primary: symbols[code], hold: "" };
     const baseLabel = baseLabelFor(baseCode, layout);
     if (baseLabel) return { primary: baseLabel, hold: "", modifiers: modBitsToArray(modFlags) };
   }

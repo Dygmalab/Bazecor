@@ -10,6 +10,7 @@ export interface StorageType {
     showDefaults: boolean;
     version: string;
     runInBackground?: boolean;
+    trayIcon?: boolean;
   };
   neurons: unknown[];
   lens?: LensStoreState;

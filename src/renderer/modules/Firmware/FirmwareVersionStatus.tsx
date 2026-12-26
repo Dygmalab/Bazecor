@@ -244,7 +244,9 @@ const FirmwareVersionStatus = (props: FirmwareVersionStatusProps) => {
                 onValueChange={(value: string) => send({ type: "changeFW-event", selected: parseInt(value, 10) })}
               >
                 <SelectTrigger className="w-full" size="sm">
-                  {typeSelected === "default" ? <SelectValue placeholder="Select firmware version" /> : "Custom firmware"}
+                  {typeSelected === "custom" && "Custom firmware"}
+                  {typeSelected === "default" &&
+                    (firmwareList.length > 0 ? <SelectValue placeholder="Select firmware version" /> : "No version available")}
                 </SelectTrigger>
                 <SelectContent>
                   {firmwareList && firmwareList.length > 0
@@ -270,7 +272,7 @@ const FirmwareVersionStatus = (props: FirmwareVersionStatusProps) => {
                         onClick={() => {
                           setModalFirmwareDetails(true);
                         }}
-                        disabled={typeSelected !== "default"}
+                        disabled={typeSelected !== "default" || firmwareList.length === 0}
                         className="rounded-full hover:bg-purple-300 dark:hover:bg-purple-200 hover:text-gray-25"
                       >
                         <IconEye />

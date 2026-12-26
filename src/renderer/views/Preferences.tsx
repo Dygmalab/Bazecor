@@ -57,22 +57,20 @@ import {
 } from "@Renderer/components/atoms/icons";
 
 import Store from "@Renderer/utils/Store";
+import { supportsTrueSleep } from "@Renderer/utils/deviceCapabilities";
 import { useDevice } from "@Renderer/DeviceContext";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@Renderer/components/atoms/Tabs";
+import { Badge } from "@Renderer/components/atoms/Badge";
 import { KBDataPref, PrefState, PreferencesProps } from "@Renderer/types/preferences";
 import { WirelessInterface } from "@Renderer/types/wireless";
 import LogoLoader from "@Renderer/components/atoms/loader/LogoLoader";
 import { Neuron } from "@Renderer/types/neurons";
+import deviceDisplayName from "@Renderer/utils/deviceDisplayName";
 import Backup from "../../api/backup";
 import { delay } from "../../api/flash/delay";
+import { confirmBox } from "../utils/messageBox";
 
 const store = Store.getStore();
-const sk20Raw = store.get("capabilities.sk20");
-const sk20 =
-  sk20Raw === true ||
-  sk20Raw === "true" ||
-  sk20Raw === 1 ||
-  sk20Raw === "1";
 
 const initialWireless = {
   battery: {
@@ -126,6 +124,10 @@ const initialKBData = {
   SuperWaitfor: 500,
   SuperHoldstart: 0,
   SuperOverlapThreshold: 0,
+  autoshiftTimeout: 175,
+  capswordTimeout: 5000,
+  combosWindow: 10,
+  combosIdleTime: 100,
   mouseSpeed: 1,
   mouseSpeedDelay: 2,
   mouseAccelSpeed: 1,
@@ -175,9 +177,10 @@ const Preferences = (props: PreferencesProps) => {
   } = props;
   const [activeTab, setActiveTab] = useState(connected ? "Keyboard" : "Application");
 
-  // Layer Lens is available for Sonsei (fw >= 1.0.0) and Defy (fw >= 2.3.0). The
-  // capability is written to the store on connect (see App.tsx onKeyboardConnect).
-  // Raise2 and Raise (Raise1) never set this flag, so the nav item stays hidden.
+  // Layer Lens is available for Sonsei (fw >= 1.0.0), Defy (fw >= 2.3.0) and Raise2
+  // (fw >= 1.5.0). The capability is written to the store on connect (see App.tsx
+  // onKeyboardConnect). Raise (Raise1) never sets this flag, so the nav item stays
+  // hidden for it whatever the firmware.
   const lensCapabilityRaw = store.get("capabilities.lens");
   const isLensAvailable =
     lensCapabilityRaw === true || lensCapabilityRaw === "true" || lensCapabilityRaw === 1 || lensCapabilityRaw === "1";
@@ -225,7 +228,8 @@ const Preferences = (props: PreferencesProps) => {
 
       await state.currentDevice.command("qukeys.overlapThreshold").then((overlapThreshold: string) => {
         const overlapThresholdParsed = overlapThreshold ? parseInt(overlapThreshold, 10) : 80;
-        newKbData.qukeysOverlapThreshold = overlapThresholdParsed;
+        // 1 is the lowest the setting goes: a keyboard still set to 0 shows 1 and is saved as 1
+        newKbData.qukeysOverlapThreshold = Math.max(1, overlapThresholdParsed);
       });
 
       await state.currentDevice.command("qukeys.minimumHoldTime").then(async (minimumHoldTime: string) => {
@@ -263,6 +267,50 @@ const Preferences = (props: PreferencesProps) => {
         newKbData.SuperOverlapThreshold = overlapThreshold;
       });
 
+      /* AUTOSHIFT / CAPSWORD variables commands.
+       *
+       * An empty reply here means the firmware on the device does not know the
+       * command at all -- i.e. it predates these features. That is the single
+       * most useful thing to see in the log when a newly assigned Autoshift or
+       * CapsWord key does nothing on the keyboard, so log the raw reply rather
+       * than only the parsed value. */
+      /* autoshift.enabled / capsword.enabled are no longer read: both features
+       * are always on, so the stored value is not a setting the user can
+       * disagree with. It is still written on save, to re-enable a keyboard
+       * that an earlier build left switched off. */
+      // Firmware older than the one that ships these features doesn't know their commands
+      // (see capabilities.* in App.tsx), so they are not sent to it at all.
+      if (store.get("capabilities.autoshift")) {
+        await state.currentDevice.command("autoshift.timeout").then((timeout: string) => {
+          log.info(`[Autoshift] focus autoshift.timeout ->`, JSON.stringify(timeout));
+          newKbData.autoshiftTimeout = timeout ? parseInt(timeout, 10) : 175;
+        });
+      }
+
+      if (store.get("capabilities.capsword")) {
+        await state.currentDevice.command("capsword.timeout").then((timeout: string) => {
+          log.info(`[CapsWord] focus capsword.timeout ->`, JSON.stringify(timeout));
+          newKbData.capswordTimeout = timeout ? parseInt(timeout, 10) : 5000;
+        });
+      }
+
+      if (store.get("capabilities.combos")) {
+        await state.currentDevice.command("combos.window").then((window: string) => {
+          log.info(`[Combos] focus combos.window ->`, JSON.stringify(window));
+          if (!window) log.warn("[Combos] empty reply: this firmware does not support combos.window");
+          newKbData.combosWindow = window ? parseInt(window, 10) : 10;
+        });
+
+        await state.currentDevice.command("combos.idleTime").then((idleTime: string) => {
+          log.info(`[Combos] focus combos.idleTime ->`, JSON.stringify(idleTime));
+          if (!idleTime) log.warn("[Combos] empty reply: this firmware does not support combos.idleTime");
+          newKbData.combosIdleTime = idleTime ? parseInt(idleTime, 10) : 100;
+        });
+      }
+
+      // Read here rather than at module load: it changes when the keyboard (or its firmware) does
+      const sk20Raw = store.get("capabilities.sk20");
+      const sk20 = sk20Raw === true || sk20Raw === "true" || sk20Raw === 1 || sk20Raw === "1";
       if (sk20) {
         const fastHold = newKbData.qukeysHoldTimeout;
         const superHold = newKbData.SuperHoldstart;
@@ -315,6 +363,7 @@ const Preferences = (props: PreferencesProps) => {
 
   const getWirelessPreferences = useCallback(async () => {
     const newWireless = { ...initialWireless };
+    const hasTrueSleep = supportsTrueSleep(state.currentDevice?.device?.info?.product as string);
     setLoading(true);
     // Battery commands
     if (state.currentDevice) {
@@ -349,7 +398,10 @@ const Preferences = (props: PreferencesProps) => {
         newWireless.idleleds = idleleds ? parseInt(idleleds, 10) : 0;
       });
       await state.currentDevice.command("idleleds.true_sleep").then((trueSleep: string) => {
-        newWireless.true_sleep = trueSleep ? parseInt(trueSleep, 10) === 1 : false;
+        // Boards that don't expose true sleep (Sonsei) always read as off, whatever
+        // the firmware reports — the card is hidden for them, so a stale "1" would
+        // be a setting the user can neither see nor turn back off.
+        newWireless.true_sleep = hasTrueSleep && trueSleep ? parseInt(trueSleep, 10) === 1 : false;
       });
       await state.currentDevice.command("idleleds.true_sleep_time").then((trueSleepTime: string) => {
         newWireless.true_sleep_time = trueSleepTime ? parseInt(trueSleepTime, 10) : 0;
@@ -419,6 +471,24 @@ const Preferences = (props: PreferencesProps) => {
       await state.currentDevice.command("superkeys.waitfor", kbData.SuperWaitfor.toString());
       await state.currentDevice.command("superkeys.holdstart", kbData.SuperHoldstart.toString());
       await state.currentDevice.command("superkeys.overlap", kbData.SuperOverlapThreshold.toString());
+      // AUTOSHIFT -- always enabled; only the hold time is configurable.
+      if (store.get("capabilities.autoshift")) {
+        log.info(`[Autoshift] saving timeout=${kbData.autoshiftTimeout}`);
+        await state.currentDevice.command("autoshift.enabled", "1");
+        await state.currentDevice.command("autoshift.timeout", kbData.autoshiftTimeout.toString());
+      }
+      // CAPSWORD -- likewise.
+      if (store.get("capabilities.capsword")) {
+        log.info(`[CapsWord] saving timeout=${kbData.capswordTimeout}`);
+        await state.currentDevice.command("capsword.enabled", "1");
+        await state.currentDevice.command("capsword.timeout", kbData.capswordTimeout.toString());
+      }
+      // COMBOS
+      if (store.get("capabilities.combos")) {
+        log.info(`[Combos] saving window=${kbData.combosWindow} idleTime=${kbData.combosIdleTime}`);
+        await state.currentDevice.command("combos.window", kbData.combosWindow.toString());
+        await state.currentDevice.command("combos.idleTime", kbData.combosIdleTime.toString());
+      }
       // MOUSE KEYS
       await state.currentDevice.command("mouse.speed", kbData.mouseSpeed.toString());
       await state.currentDevice.command("mouse.speedDelay", kbData.mouseSpeedDelay.toString());
@@ -432,6 +502,7 @@ const Preferences = (props: PreferencesProps) => {
 
   const saveWirelessChanges = async () => {
     if (state.currentDevice) {
+      const hasTrueSleep = supportsTrueSleep(state.currentDevice.device.info.product as string);
       // Commands to be sent to the keyboard
       await state.currentDevice.command("wireless.battery.savingMode", wireless.battery.savingMode ? "1" : "0");
       await state.currentDevice.command("wireless.bluetooth.deviceName", wireless.bluetooth.deviceName);
@@ -447,7 +518,7 @@ const Preferences = (props: PreferencesProps) => {
       await state.currentDevice.command("led.brightnessUG.wireless", wireless.brightnessUG.toString());
       await state.currentDevice.command("led.fade", wireless.fade.toString());
       await state.currentDevice.command("idleleds.wireless", wireless.idleleds.toString());
-      await state.currentDevice.command("idleleds.true_sleep", wireless.true_sleep ? "1" : "0");
+      await state.currentDevice.command("idleleds.true_sleep", hasTrueSleep && wireless.true_sleep ? "1" : "0");
       await state.currentDevice.command("idleleds.true_sleep_time", wireless.true_sleep_time.toString());
     }
   };
@@ -595,8 +666,8 @@ const Preferences = (props: PreferencesProps) => {
     applyNeurons(neuronsToChangeName);
   };
 
-  const deleteNeuron = (toDelete: number) => {
-    const result = window.confirm(i18n.keyboardSettings.neuronManager.deleteNeuron);
+  const deleteNeuron = async (toDelete: number) => {
+    const result = await confirmBox(i18n.keyboardSettings.neuronManager.deleteNeuron);
     if (result) {
       const newNeurons = JSON.parse(JSON.stringify(preferencesState.neurons));
       newNeurons.splice(toDelete, 1);
@@ -727,7 +798,7 @@ const Preferences = (props: PreferencesProps) => {
                 <>
                   <DeviceConnectedPreview
                     deviceName={neurons.find(x => x.id === neuronID) ? neurons.find(x => x.id === neuronID).name : ""}
-                    deviceDisplayName={state.currentDevice.device.info.displayName}
+                    deviceDisplayName={deviceDisplayName(state.currentDevice.device.info.displayName)}
                     nameChange={updateNeuronName}
                   />
                   <h4 className="uppercase text-xs dark:text-gray-300 pb-2 mb-1 mt-3 border-solid border-b border-gray-300/30 dark:border-gray-300/30">
@@ -769,6 +840,9 @@ const Preferences = (props: PreferencesProps) => {
               {isLensAvailable && (
                 <TabsTrigger value="LayerLens" variant="tab">
                   <IconLens /> Layer Lens
+                  <Badge variant="subtle" size="xs">
+                    Beta
+                  </Badge>
                 </TabsTrigger>
               )}
               <TabsTrigger value="Backups" variant="tab">
@@ -825,8 +899,18 @@ const Preferences = (props: PreferencesProps) => {
                     <>
                       <TabsContent value="Battery">
                         <motion.div initial="hidden" animate="visible" variants={tabVariants}>
-                          <BatterySettings wireless={wireless} changeWireless={updateWireless} isCharging={false} deviceType={state.currentDevice.device.info.product as string} />
-                          <EnergyManagement wireless={wireless} changeWireless={updateWireless} updateTab={handleTabChange} />
+                          <BatterySettings
+                            wireless={wireless}
+                            changeWireless={updateWireless}
+                            isCharging={false}
+                            deviceType={state.currentDevice.device.info.product as string}
+                          />
+                          <EnergyManagement
+                            wireless={wireless}
+                            changeWireless={updateWireless}
+                            updateTab={handleTabChange}
+                            deviceType={state.currentDevice.device.info.product as string}
+                          />
                         </motion.div>
                       </TabsContent>
                       {/* <TabsContent value="Bluetooth">
