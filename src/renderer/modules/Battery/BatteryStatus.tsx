@@ -125,11 +125,11 @@ const BatteryStatus = ({ disable }: BatteryStatusProps) => {
   const [isSavingMode, setIsSavingMode] = useState(false);
   const [animateIcon, setAnimateIcon] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [isDropdownHovered, setIsDropdownHovered] = useState(false);
   const target = useRef(null);
   const { state } = useDevice();
 
   const intervalIdRef = useRef<NodeJS.Timeout | null>(null);
-  const intervalIdAnimateRef = useRef<NodeJS.Timeout | null>(null);
 
   const delay = (ms: number) =>
     new Promise(res => {
@@ -173,35 +173,59 @@ const BatteryStatus = ({ disable }: BatteryStatusProps) => {
   }, [disable, state.currentDevice]);
 
   useEffect(() => {
-    if (!disable) {
+    if (!disable && !document.hidden) {
       getBatteryStatus();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    if (!disable) {
+    if (disable) return undefined;
+
+    const startPolling = () => {
+      if (intervalIdRef.current) return;
       intervalIdRef.current = setInterval(() => {
         getBatteryStatus();
       }, 5 * 1000);
-    }
-    // Return a cleanup function to clear the interval
-    return () => {
+    };
+
+    const stopPolling = () => {
       if (intervalIdRef.current) {
         clearInterval(intervalIdRef.current);
+        intervalIdRef.current = null;
       }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        stopPolling();
+      } else {
+        getBatteryStatus();
+        startPolling();
+      }
+    };
+
+    if (!document.hidden) {
+      startPolling();
+    }
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      stopPolling();
     };
   }, [disable, getBatteryStatus]);
 
   useEffect(() => {
-    intervalIdAnimateRef.current = setInterval(() => {
+    if (animateIcon !== 1) return undefined;
+
+    const timeoutId = setTimeout(() => {
       setAnimateIcon(0);
     }, 1100);
 
     return () => {
-      if (intervalIdAnimateRef.current) {
-        clearInterval(intervalIdAnimateRef.current);
-      }
+      clearTimeout(timeoutId);
     };
   }, [animateIcon]);
 
@@ -221,7 +245,12 @@ const BatteryStatus = ({ disable }: BatteryStatusProps) => {
 
   return (
     <Style>
-      <div className={`battery-indicator--wrapper ${isSonsei ? "pointer-events-none" : ""}`} ref={target}>
+      <div
+        className={`battery-indicator--wrapper ${isSonsei ? "pointer-events-none" : ""}`}
+        ref={target}
+        onMouseEnter={() => setIsDropdownHovered(true)}
+        onMouseLeave={() => setIsDropdownHovered(false)}
+      >
         <div className={`battery-indicator--container ${isSonsei ? "battery-sonsei" : "battery-dual"}`}>
           <BatteryStatusSide side="left" batteryLevel={bLeft} isSavingMode={isSavingMode} batteryStatus={sLeft} size="sm" deviceType={deviceType} />
           <BatteryStatusSide side="right" batteryLevel={bRight} isSavingMode={isSavingMode} batteryStatus={sRight} size="sm" deviceType={deviceType} />
@@ -233,7 +262,7 @@ const BatteryStatus = ({ disable }: BatteryStatusProps) => {
             </Heading>
             {loading ? (
               <div className="batteryLoader">
-                <LogoLoader width="200" warning={false} error={false} paused={false} />
+                {isDropdownHovered && <LogoLoader width="200" warning={false} error={false} paused={false} />}
               </div>
             ) : (
               <div className="battery-defy--indicator">
