@@ -145,4 +145,114 @@ describe("newLanguageLayout", () => {
       expect(newLanguageLayout(baseLayout, "any", extendedKeys)).toStrictEqual(expected);
     });
   });
+
+  describe("multi-group indexing behavior", () => {
+    it("should handle simultaneous replacements, cross-group moves, and new inserts preserving order", () => {
+      const baseLayout: BaseKeycodeTableType[] = [
+        {
+          groupName: "g1",
+          keys: [
+            { code: 1, labels: { primary: "A" } },
+            { code: 2, labels: { primary: "B" } },
+            { code: 3, labels: { primary: "C" } },
+          ],
+        },
+        {
+          groupName: "g2",
+          keys: [
+            { code: 4, labels: { primary: "D" } },
+            { code: 5, labels: { primary: "E" } },
+          ],
+        },
+        {
+          groupName: "g3",
+          keys: [
+            { code: 6, labels: { primary: "F" } },
+            { code: 7, labels: { primary: "G" } },
+          ],
+        },
+      ];
+      const extendedKeys: KeymapCodeTableType[] = [
+        { code: 2, labels: { primary: "B'" } },
+        { code: 1, labels: { primary: "A->g3" }, newGroupName: "g3" },
+        { code: 4, labels: { primary: "D->g1" }, newGroupName: "g1" },
+        { code: 6, labels: { primary: "F->g1" }, newGroupName: "g1" },
+        { code: 99, labels: { primary: "NEW" }, newGroupName: "g3" },
+        { code: 5, labels: { primary: "E'" } },
+      ];
+      const expected: BaseKeycodeTableType[] = [
+        {
+          groupName: "g1",
+          keys: [
+            { code: 2, labels: { primary: "B'" } },
+            { code: 3, labels: { primary: "C" } },
+            { code: 4, labels: { primary: "D->g1" }, newGroupName: "g1" },
+            { code: 6, labels: { primary: "F->g1" }, newGroupName: "g1" },
+          ],
+        },
+        {
+          groupName: "g2",
+          keys: [{ code: 5, labels: { primary: "E'" } }],
+        },
+        {
+          groupName: "g3",
+          keys: [
+            { code: 7, labels: { primary: "G" } },
+            { code: 1, labels: { primary: "A->g3" }, newGroupName: "g3" },
+            { code: 99, labels: { primary: "NEW" }, newGroupName: "g3" },
+          ],
+        },
+      ];
+
+      expect(newLanguageLayout(baseLayout, "de-DE", extendedKeys)).toStrictEqual(expected);
+    });
+
+    it("should prefer the first matching entry when duplicate codes exist", () => {
+      const baseLayout: BaseKeycodeTableType[] = [
+        {
+          groupName: "g1",
+          keys: [
+            { code: 1, labels: { primary: "A" } },
+            { code: 2, labels: { primary: "B" } },
+          ],
+        },
+      ];
+      const extendedKeys: KeymapCodeTableType[] = [
+        { code: 1, labels: { primary: "FIRST" } },
+        { code: 1, labels: { primary: "SECOND" } },
+      ];
+      const expected: BaseKeycodeTableType[] = [
+        {
+          groupName: "g1",
+          keys: [
+            { code: 1, labels: { primary: "FIRST" } },
+            { code: 2, labels: { primary: "B" } },
+          ],
+        },
+      ];
+
+      expect(newLanguageLayout(baseLayout, "fr-FR", extendedKeys)).toStrictEqual(expected);
+    });
+
+    it("should remove a key moved to a nonexistent group without throwing", () => {
+      const baseLayout: BaseKeycodeTableType[] = [
+        {
+          groupName: "g1",
+          keys: [
+            { code: 1, labels: { primary: "A" } },
+            { code: 2, labels: { primary: "B" } },
+          ],
+        },
+      ];
+      const extendedKeys: KeymapCodeTableType[] = [{ code: 1, labels: { primary: "A->missing" }, newGroupName: "nonexistent" }];
+      const expected: BaseKeycodeTableType[] = [
+        {
+          groupName: "g1",
+          keys: [{ code: 2, labels: { primary: "B" } }],
+        },
+      ];
+
+      expect(newLanguageLayout(baseLayout, "es-ES", extendedKeys)).toStrictEqual(expected);
+    });
+  });
 });
