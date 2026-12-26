@@ -17,26 +17,43 @@
 
 import { BaseKeycodeTableType, KeymapCodeTableType } from "../types";
 
-function newLanguageLayout(baseKeyCodeTable: BaseKeycodeTableType[], language: string, newKeyCodeTable: any[]) {
+function newLanguageLayout(
+  baseKeyCodeTable: BaseKeycodeTableType[],
+  language: string,
+  newKeyCodeTable: KeymapCodeTableType[],
+): BaseKeycodeTableType[] {
   if (language === "en-US") {
     return baseKeyCodeTable;
   }
 
-  return baseKeyCodeTable.map(group => {
-    const newArray = group.keys.reduce((acc: KeymapCodeTableType[], key) => {
-      const newKey = newKeyCodeTable.find(item => item.code === key.code);
-      const isDeleteNewKey = newKey && newKey.newGroupName && newKey.newGroupName !== group.groupName;
-      if (!isDeleteNewKey) {
-        if (newKey) {
-          acc.push(newKey);
-        } else {
-          acc.push(key);
-        }
-      }
-      return acc;
-    }, []);
+  const newKeyByCode = new Map<number, KeymapCodeTableType>();
+  const keysByNewGroup = new Map<string, KeymapCodeTableType[]>();
 
-    const arrayFromAnotherGroup = newKeyCodeTable.filter((keys: { newGroupName: any }) => keys.newGroupName === group.groupName);
+  for (const item of newKeyCodeTable) {
+    if (!newKeyByCode.has(item.code)) {
+      newKeyByCode.set(item.code, item);
+    }
+    if (item.newGroupName !== undefined) {
+      const groupKeys = keysByNewGroup.get(item.newGroupName);
+      if (groupKeys) {
+        groupKeys.push(item);
+      } else {
+        keysByNewGroup.set(item.newGroupName, [item]);
+      }
+    }
+  }
+
+  return baseKeyCodeTable.map(group => {
+    const newArray: KeymapCodeTableType[] = [];
+    for (const key of group.keys) {
+      const newKey = newKeyByCode.get(key.code);
+      const isDeleteNewKey = Boolean(newKey && newKey.newGroupName && newKey.newGroupName !== group.groupName);
+      if (!isDeleteNewKey) {
+        newArray.push(newKey ?? key);
+      }
+    }
+
+    const arrayFromAnotherGroup = keysByNewGroup.get(group.groupName) ?? [];
 
     return {
       ...group,
