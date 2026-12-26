@@ -82,7 +82,7 @@ const FirmwareSelection = setup({
             () => {
               log.warn("error");
             },
-            assign({ error: event => event as any }),
+            assign({ error: ({ event }) => event }),
           ],
         },
       },
@@ -105,14 +105,16 @@ const FirmwareSelection = setup({
           actions: [
             assign(({ event }) => ({
               firmwareList: event.output.firmwareList,
+              firmwareListFailed: false,
               isUpdated: event.output.isUpdated,
               isBeta: event.output.isBeta,
             })),
           ],
         },
+        // Without the list there is nothing to download, but a local firmware can still be installed
         onError: {
-          target: "failure",
-          actions: [assign({ error: event => event as any })],
+          target: "selectFirmware",
+          actions: [assign({ firmwareList: [], firmwareListFailed: true, isUpdated: false })],
         },
       },
     },
@@ -128,6 +130,7 @@ const FirmwareSelection = setup({
       ],
       on: {
         "next-event": ["loadingFWFiles"],
+        "retry-event": ["LoadGithubFW"],
         "changeFW-event": {
           actions: [
             assign(({ event }) => ({
@@ -165,7 +168,7 @@ const FirmwareSelection = setup({
         },
         onError: {
           target: "failure",
-          actions: [assign({ error: event => event as any })],
+          actions: [assign({ error: ({ event }) => event })],
         },
       },
     },

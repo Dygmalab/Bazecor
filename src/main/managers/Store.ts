@@ -18,6 +18,7 @@ const schema: Schema<StorageType> = {
       verbose: { type: "boolean" },
       version: { type: "string" },
       runInBackground: { type: "boolean" },
+      trayIcon: { type: "boolean" },
     },
     default: {
       backupFolder: "",
@@ -169,6 +170,7 @@ const schema: Schema<StorageType> = {
       layerNames: { type: "array", items: { type: "string" } },
       overlayMode: { type: "boolean" },
       overlayAutoShow: { type: "boolean" },
+      overlayAutoShowDuration: { type: "number" },
       resizeMode: { type: "boolean" },
       keyboard: {
         type: "object",

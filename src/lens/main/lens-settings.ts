@@ -9,8 +9,12 @@ export const LENS_DEFAULTS: LensSettings = {
   layerNames: [],
   overlayMode: true,
   overlayAutoShow: true,
+  overlayAutoShowDuration: 3000,
   resizeMode: false,
 };
+
+export const AUTO_SHOW_DURATION_MIN_MS = 1000;
+export const AUTO_SHOW_DURATION_MAX_MS = 10000;
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -25,6 +29,11 @@ export function sanitizeLensSettings(s: Partial<LensSettings>): LensSettings {
     layerNames: Array.isArray(s.layerNames) ? s.layerNames : LENS_DEFAULTS.layerNames,
     overlayMode: typeof s.overlayMode === "boolean" ? s.overlayMode : LENS_DEFAULTS.overlayMode,
     overlayAutoShow: typeof s.overlayAutoShow === "boolean" ? s.overlayAutoShow : LENS_DEFAULTS.overlayAutoShow,
+    overlayAutoShowDuration: clamp(
+      typeof s.overlayAutoShowDuration === "number" ? s.overlayAutoShowDuration : LENS_DEFAULTS.overlayAutoShowDuration,
+      AUTO_SHOW_DURATION_MIN_MS,
+      AUTO_SHOW_DURATION_MAX_MS,
+    ),
     resizeMode: typeof s.resizeMode === "boolean" ? s.resizeMode : LENS_DEFAULTS.resizeMode,
   };
 }
@@ -60,7 +69,7 @@ const settingsListeners: Array<(s: LensSettings) => void> = [];
 
 /**
  * Notified after every setLensSettings() write, whoever made it (Preferences,
- * the tray, the overlay, the shortcut). Used by the tray to keep its menu's
+ * the tray, the overlay). Used by the tray to keep its menu's
  * checkmarks in sync with settings changed elsewhere.
  */
 export function onLensSettingsChanged(cb: (s: LensSettings) => void): void {
@@ -132,7 +141,7 @@ export function setOverlayBounds(bounds: OverlayBounds): void {
 /**
  * Last deliberate visibility of the overlay (see LensStoreState.overlayShown).
  * Only the explicit show/hide paths write it — the momentary ones (Lens key
- * HOLD, "show only on layer change") must not, or a layer switch right before
+ * HOLD, "show on layer change") must not, or a layer switch right before
  * quitting would decide how Lens comes back next launch.
  */
 export function getLastOverlayShown(): boolean {
@@ -167,6 +176,20 @@ export function getRunInBackground(): boolean {
 export function setRunInBackground(v: boolean): void {
   const settings = Store.getStore().get("settings");
   Store.getStore().set("settings", { ...settings, runInBackground: v });
+}
+
+/**
+ * Whether background mode puts an icon in the tray. On unless it was turned
+ * off: the icon is the only way back to Bazecor that Bazecor itself provides
+ * once its window is closed.
+ */
+export function getTrayIcon(): boolean {
+  return Store.getStore().get("settings").trayIcon !== false;
+}
+
+export function setTrayIcon(v: boolean): void {
+  const settings = Store.getStore().get("settings");
+  Store.getStore().set("settings", { ...settings, trayIcon: v });
 }
 
 /** True until the user (or the first lens enable) has ever set runInBackground. */

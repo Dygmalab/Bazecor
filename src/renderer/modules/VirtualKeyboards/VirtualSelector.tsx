@@ -16,6 +16,7 @@ import { i18n } from "@Renderer/i18n";
 import { VirtualType } from "@Renderer/types/virtual";
 import { BackupType } from "@Renderer/types/backups";
 
+import deviceDisplayName from "@Renderer/utils/deviceDisplayName";
 import Hardware from "../../../api/hardware";
 import {
   RaiseISO,
@@ -29,6 +30,7 @@ import {
 } from "../../../api/hardware-virtual";
 import Store from "../../utils/Store";
 import { isVirtualType } from "../../../api/comms/virtual";
+import { alertBox, confirmBox } from "../../utils/messageBox";
 import Backup from "../../../api/backup";
 
 const store = Store.getStore();
@@ -182,11 +184,11 @@ export default function VirtualSelector(props: VirtualSelectorProps) {
       if (!isVirtualType(file) && !Backup.isBackupType(file)) throw Error("not a valid file, no virtual or backup objects");
     } catch (e) {
       log.error(e);
-      window.alert(i18n.keyboardSelect.virtualKeyboard.errorLoadingFile);
+      await alertBox(i18n.keyboardSelect.virtualKeyboard.errorLoadingFile);
       return;
     }
     if (!isVirtualType(file) && Backup.isBackupType(file)) {
-      if (!window.confirm(i18n.keyboardSelect.virtualKeyboard.backupTransform)) {
+      if (!(await confirmBox(i18n.keyboardSelect.virtualKeyboard.backupTransform))) {
         return;
       }
       file = await convertBackupToVK(file);
@@ -299,7 +301,8 @@ export default function VirtualSelector(props: VirtualSelectorProps) {
                     {enumerator.map((item, index) => (
                       <SelectItem value={index.toString()} key={`${item.device.info.displayName}-dropdown`}>
                         <div className="flex gap-2">
-                          <IconKeyboard /> <div className="dropdownItem">{item?.device?.info?.displayName}</div>
+                          <IconKeyboard />{" "}
+                          <div className="dropdownItem">{deviceDisplayName(item?.device?.info?.displayName)}</div>
                         </div>
                       </SelectItem>
                     ))}

@@ -11,15 +11,14 @@ import {
   setLensSettings,
   setOnboardingCollapsed,
 } from "./lens-settings";
-import { overlayController, setOverlayAutoShow, setResizeMode } from "./overlay-controller";
 import {
-  applyOpacityLive,
-  applyOverlayMode,
-  broadcastSettings,
-  overlayMove,
-  overlayMoveBy,
-  overlayResize,
-} from "./overlay-window";
+  overlayController,
+  setOverlayAutoShow,
+  setOverlayAutoShowDuration,
+  setOverlayOpacity,
+  setResizeMode,
+} from "./overlay-controller";
+import { applyOverlayMode, broadcastSettings, overlayMove, overlayMoveBy, overlayResize } from "./overlay-window";
 
 let registered = false;
 
@@ -45,12 +44,7 @@ export function registerLensIpc(onRunInBackgroundChange: (v: boolean) => void): 
     return s;
   });
 
-  ipcMain.handle("lens:set-opacity", (_, v: number): LensSettings => {
-    const s = setLensSettings({ opacity: v });
-    applyOpacityLive(s.opacity);
-    broadcastSettings(s);
-    return s;
-  });
+  ipcMain.handle("lens:set-opacity", (_, v: number): LensSettings => setOverlayOpacity(v));
 
   ipcMain.handle("lens:set-resize-mode", (_, v: boolean): LensSettings => setResizeMode(v));
 
@@ -83,6 +77,8 @@ export function registerLensIpc(onRunInBackgroundChange: (v: boolean) => void): 
 
   ipcMain.handle("lens:set-overlay-auto-show", (_, v: boolean): LensSettings => setOverlayAutoShow(v));
 
+  ipcMain.handle("lens:set-overlay-auto-show-duration", (_, v: number): LensSettings => setOverlayAutoShowDuration(v));
+
   ipcMain.handle("lens:get-onboarding-collapsed", (): boolean => getOnboardingCollapsed());
 
   ipcMain.handle("lens:set-onboarding-collapsed", (_, v: boolean): boolean => {
@@ -99,8 +95,10 @@ export function registerLensIpc(onRunInBackgroundChange: (v: boolean) => void): 
   // Full process relaunch — needed on macOS for a fresh Input Monitoring grant to
   // take effect. With "run in background" on, closing the window doesn't restart
   // the process, so the settings UI offers an explicit restart instead.
-  ipcMain.on("lens:relaunch", () => {
+  ipcMain.on("lens:relaunch", async () => {
     log.info("[Lens] Relaunching Bazecor (requested from Lens settings)");
+    // app.exit() skips will-quit, so release the HID device here (see main/index.ts)
+    await overlayController.shutdown().catch(err => log.warn("[Lens] Error shutting down before relaunch", err));
     app.relaunch();
     app.exit(0);
   });
