@@ -7,9 +7,25 @@ import { listDrivesHandler } from "../utils/listDrivesHandler";
 import GlobalRecording from "../managers/GlobalRecording";
 import Window from "../managers/Window";
 
+const onStartRecording = () => {
+  log.verbose("start-recording");
+  GlobalRecording.getInstance().setRecording(true);
+  uIOhook.on("keydown", sendkeyDown);
+  uIOhook.on("keyup", sendKeyUp);
+  uIOhook.start();
+};
+
+const onStopRecording = () => {
+  log.verbose("stop-recording");
+  GlobalRecording.getInstance().setRecording(false);
+  uIOhook.off("keydown", sendkeyDown);
+  uIOhook.off("keyup", sendKeyUp);
+  uIOhook.stop();
+};
+
 const removeIPCs = () => {
-  ipcMain.removeHandler("start-recording");
-  ipcMain.removeHandler("stop-recording");
+  ipcMain.removeListener("start-recording", onStartRecording);
+  ipcMain.removeListener("stop-recording", onStopRecording);
   ipcMain.removeHandler("list-drives");
   ipcMain.removeHandler("open-dialog");
   ipcMain.removeHandler("is-devtools-opened");
@@ -25,23 +41,9 @@ const removeIPCs = () => {
 };
 
 const configureIPCs = () => {
-  const globalRecording = GlobalRecording.getInstance();
+  ipcMain.on("start-recording", onStartRecording);
 
-  ipcMain.on("start-recording", () => {
-    log.verbose("start-recording");
-    globalRecording.setRecording(true);
-    uIOhook.on("keydown", sendkeyDown);
-    uIOhook.on("keyup", sendKeyUp);
-    uIOhook.start();
-  });
-
-  ipcMain.on("stop-recording", () => {
-    log.verbose("stop-recording");
-    globalRecording.setRecording(false);
-    uIOhook.off("keydown", sendkeyDown);
-    uIOhook.off("keyup", sendKeyUp);
-    uIOhook.stop();
-  });
+  ipcMain.on("stop-recording", onStopRecording);
 
   ipcMain.handle("list-drives", async (event, options) => {
     const data = await listDrivesHandler(event, options);
